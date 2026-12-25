@@ -30,6 +30,8 @@ namespace Cookin.Interaction
         Label hint, message, title, clock, timer, slow, chosen, underMouse, legendLow, legendMid, legendHigh;
         Label mass, volume, density, area, size, temperature, coldest, hottest, water, softness, softnessStatus, browning, parent, total, steam, fat, putIn, oil, oilStatus, massStatus, waterStatus, volumeStatus;
         StovePanel[] stove;
+        OvenPanel[] oven;
+        VisualElement stoves, ovens;
         ComparePanel comparison;
         Windows windows;
         readonly List<(VisualElement box, VisualElement chip, Label text)> probeTags = new List<(VisualElement, VisualElement, Label)>();
@@ -84,13 +86,13 @@ namespace Cookin.Interaction
                 var shown = (FoodView)i;
                 views[i] = Click($"view-{i}", () => viewer.Show(shown));
             }
-            foreach ((string button, Place place) in new[] { ("to-pot", Place.Pot), ("to-pan", Place.Pan), ("to-board", Place.Board), ("to-scale", Place.Scale), ("to-tray", Place.Tray) })
+            foreach ((string button, Place place) in new[] { ("to-pot", Place.Pot), ("to-pan", Place.Pan), ("to-oven", Place.Oven), ("to-fryer", Place.AirFryer), ("to-steamer", Place.Steamer), ("to-board", Place.Board), ("to-scale", Place.Scale), ("to-tray", Place.Tray) })
                 Click(button, () => cook.Send(place));
             Click("flip", () => cook.TurnOver(false));
             Click("copy", cook.Copy);
             Click("all-here", cook.ChooseAllHere);
             undo = Click("undo", worktop.Undo);
-            go = Click("go", () => view.GoTo(!view.AtStove));
+            go = Click("go", () => view.GoTo(view.Next));
             open = Click("open", () => viewer.Open(!viewer.IsOpen));
             details = Click("details", ToggleDetails);
             compare = Click("compare", ToggleCompare);
@@ -155,6 +157,9 @@ namespace Cookin.Interaction
             putIn = root.Q<Label>("put-in");
 
             stove = new[] { new StovePanel(root.Q("pot"), cookery, Spot.Pot), new StovePanel(root.Q("pan"), cookery, Spot.Pan) };
+            oven = new[] { new OvenPanel(root.Q("oven"), cookery, Spot.Oven), new OvenPanel(root.Q("air-fryer"), cookery, Spot.AirFryer), new OvenPanel(root.Q("steamer"), cookery, Spot.Steamer) };
+            stoves = root.Q("stove");
+            ovens = root.Q("ovens");
             comparePanel = root.Q("compare-panel");
             comparison = new ComparePanel(comparePanel, worktop, cookery, cook, notebook);
             windows = new Windows(root, worktop, cookery, notebook, challenges, sound);
@@ -189,7 +194,9 @@ namespace Cookin.Interaction
             for (int i = 0; i < speeds.Length; i++) speeds[i].EnableInClassList("chosen", cookery.Speed == Speeds[i]);
             for (int i = 0; i < views.Length; i++) views[i].EnableInClassList("chosen", (int)viewer.View == i);
             undo.SetEnabled(worktop.CanUndo);
-            go.text = view.AtStove ? "Board" : "Stove";
+            go.text = view.Next.ToString();
+            Show(ovens, view.At == Station.Oven);
+            Show(stoves, view.At != Station.Oven);
             open.EnableInClassList("chosen", viewer.IsOpen);
             Show(scoop, cook.Tool == Tool.Scoop);
             scoopSize.SetValueWithoutNotify(cook.ScoopRadius);
@@ -211,6 +218,7 @@ namespace Cookin.Interaction
             ShowLegend();
             ShowProbes();
             foreach (StovePanel knobs in stove) knobs.Update();
+            foreach (OvenPanel knobs in oven) knobs.Update();
             comparison.Update();
             ring.text = notebook.RingAt is double limit ? $"Rings at {limit:F0} °C" : $"Ring a probe at {ringSlider.value:F0} °C";
             ring.EnableInClassList("chosen", notebook.RingAt.HasValue);
@@ -335,7 +343,7 @@ namespace Cookin.Interaction
         void FillDetails()
         {
             total.text = $"{Worktop.Grams(worktop.TotalMass)} in {worktop.Pieces.Count}";
-            steam.text = Worktop.Grams(worktop.SteamLost);
+            steam.text = worktop.SteamLost < -5e-6 ? $"{Worktop.Grams(-worktop.SteamLost)} gained" : Worktop.Grams(worktop.SteamLost);
             fat.text = Worktop.Grams(worktop.OilTaken);
             putIn.text = Worktop.Grams(worktop.PutInMass);
             KitchenPiece piece = cook.Selected;

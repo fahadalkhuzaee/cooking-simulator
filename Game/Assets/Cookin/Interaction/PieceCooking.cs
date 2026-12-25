@@ -37,22 +37,30 @@ namespace Cookin.Interaction
             Describe();
         }
 
+        /// <summary>Heat it took in during the last stretch, in W.</summary>
+        public double HeatRate { get; private set; }
+        /// <summary>Water it gave to the air in the last stretch, in kg. Negative when steam turned to water on it.</summary>
+        public double SteamGiven { get; private set; }
+
         /// <summary>Cooks for a short time where it lies. Returns the heat it took in, in joules.</summary>
-        public double Advance(Kitchen kitchen, Placement place, double seconds, double potLevel)
+        /// <param name="above">In an oven or air fryer, the share of the heat taken by food above it, counting half of its own.</param>
+        public double Advance(Kitchen kitchen, Placement place, double seconds, double potLevel, double above)
         {
-            kitchen.Expose(Grid.Patches, place, steamFlux, potLevel, touching);
+            kitchen.Expose(Grid.Patches, place, steamFlux, potLevel, Grid.Width, above, touching);
             foreach (Exposure spot in touching)
             {
                 if (!spot.IsOil) continue;
                 fryer = kitchen.SpotOf(place.ToKitchen(Grid.Piece.CentreOfMass)) == Spot.Pan ? kitchen.Pan : kitchen.Pot;
                 break;
             }
-            double heat = Grid.HeatIn, steam = Grid.SteamMass, oil = Grid.OilTaken;
+            double heat = Grid.HeatIn, steam = Grid.SteamMass, oil = Grid.OilTaken, dripped = Grid.Dripped;
             Grid.Advance(seconds, touching);
             OilTaken = Grid.OilTaken - oil;
             SteamRate = (Grid.SteamMass - steam) / seconds;
             // Smoothed, because the bubbles from the last moment are still stirring the oil in this one.
             steamFlux += (SteamRate / Grid.Area - steamFlux) * (1.0 - Math.Exp(-seconds / 2.0));
+            SteamGiven = Grid.SteamMass - steam - (Grid.Dripped - dripped);
+            HeatRate = (Grid.HeatIn - heat) / seconds;
             return Grid.HeatIn - heat;
         }
 

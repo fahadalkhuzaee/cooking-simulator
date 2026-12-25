@@ -37,7 +37,10 @@ namespace Cookin.Interaction
                 New("Boiled through", "Boil a piece of at least 40 g until even its hardest spot is tender, before the whole turns very soft.", BoiledThrough),
                 New("Two sizes, one finish", "Have a piece over 30 g and one under 15 g, both hot, both tender, and equally firm to within 5 points.", OneFinish),
                 New("Golden chips", "Fry 6 chips, each at least 50 mm long: golden outside, tender inside.", GoldenChips),
-                New("Both sides", "Pan-fry a piece at least 8 mm thick to golden all round, with a tender middle.", BothSides)
+                New("Both sides", "Pan-fry a piece at least 8 mm thick to golden all round, with a tender middle.", BothSides),
+                New("Baked in its skin", "Bake a whole potato of at least 150 g, skin on, until even its coldest spot passes 92 °C.", BakedWhole),
+                New("Nothing lost", "Steam a piece of at least 10 g until tender all through, with at least 97% of its raw weight left.", NothingLost),
+                New("Chips without the bath", "Air-fry 6 chips, each at least 45 mm long when done: golden outside, tender inside, less than 1% oil.", AirChips)
             };
             foreach (Challenge challenge in All) challenge.Done = PlayerPrefs.GetInt(Key(challenge), 0) == 1;
         }
@@ -118,6 +121,29 @@ namespace Cookin.Interaction
         {
             const int needed = 6;
             int good = Food.Count(p => p.Cooking != null && p.Model.Hull.Length >= 0.050 && IsGolden(p.Reading.Browning) && IsTender(p.Reading.Firmness));
+            return (good >= needed, $"{good} of {needed} chips");
+        }
+
+        (bool, string) BakedWhole()
+        {
+            KitchenPiece best = Food.Where(p => cookery.HasBeenIn(p, Spot.Oven) && p.Food.RawMass >= 0.150 && p.Model.Surface.SkinArea > 0.95 * p.Model.Surface.Area)
+                .OrderByDescending(p => p.Reading.Coldest).FirstOrDefault();
+            return best ? (best.Reading.Coldest >= 92.0, $"Coldest spot {best.Reading.Coldest:F0} °C") : (false, "Nothing whole baked yet");
+        }
+
+        (bool, string) NothingLost()
+        {
+            KitchenPiece best = Food.Where(p => cookery.HasBeenIn(p, Spot.Steamer) && p.Food.RawMass >= 0.010).OrderBy(p => p.Reading.Firmest).FirstOrDefault();
+            if (!best) return (false, "Nothing steamed yet");
+            double left = best.Reading.Mass / best.Food.RawMass;
+            return (IsTender(best.Reading.Firmest) && left >= 0.97, $"Hardest spot {100.0 * best.Reading.Firmest:F0}% firm, {100.0 * left:F0}% of its weight");
+        }
+
+        (bool, string) AirChips()
+        {
+            const int needed = 6;
+            int good = Food.Count(p => cookery.HasBeenIn(p, Spot.AirFryer) && p.Model.Hull.Length >= 0.045 && p.Reading.Oil < 0.01 * p.Reading.Mass
+                && IsGolden(p.Reading.Browning) && IsTender(p.Reading.Firmness));
             return (good >= needed, $"{good} of {needed} chips");
         }
 

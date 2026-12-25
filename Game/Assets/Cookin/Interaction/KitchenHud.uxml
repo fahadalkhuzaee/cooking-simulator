@@ -83,6 +83,23 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <ui:VisualElement name="ovens" class="stove hidden">
+            <ui:VisualElement name="oven" class="hob">
+                <ui:Label name="state" class="hob-state" />
+                <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
+                <ui:VisualElement class="hob-row"><ui:Button name="extra" /></ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="air-fryer" class="hob">
+                <ui:Label name="state" class="hob-state" />
+                <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="steamer" class="hob">
+                <ui:Label name="state" class="hob-state" />
+                <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
+                <ui:VisualElement class="hob-row"><ui:Button name="extra" /></ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
         <ui:VisualElement class="foot" picking-mode="Ignore">
             <ui:Label name="message" class="note message gone" picking-mode="Ignore" />
             <ui:Label name="hint" class="note" picking-mode="Ignore" />
@@ -93,6 +110,9 @@
                 <ui:Label name="chosen" class="chosen-text" />
                 <ui:Button name="to-pot" text="Into pot" />
                 <ui:Button name="to-pan" text="Into pan" />
+                <ui:Button name="to-oven" text="Into oven" />
+                <ui:Button name="to-fryer" text="Air fryer" />
+                <ui:Button name="to-steamer" text="Steamer" />
                 <ui:Button name="to-board" text="To board" />
                 <ui:Button name="to-scale" text="On scale" />
                 <ui:Button name="to-tray" text="To tray" />

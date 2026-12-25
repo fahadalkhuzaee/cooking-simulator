@@ -46,6 +46,13 @@ namespace Cookin.Simulation
         public static PhysicalValue StiffAt => new PhysicalValue(0.45, "share of raw water", "Fitted to the size and pores of fried slices, Zheng 2020; air drying stiffens later (Nowak 1998, 0.1), see Science folder", "studies disagree widely", DataStatus.Estimated);
         /// <summary>Oil that stays on the food when it is lifted out.</summary>
         public static PhysicalValue ClingingOil => new PhysicalValue(0.07, "kg/m2", "Fitted to the typical total of six frying studies, see Science folder", "fries and slices, 150 to 190 C", DataStatus.Estimated);
+        /// <summary>
+        /// Water that gets out through potato skin. Hundreds of times less than from cut flesh. Boiling water under the skin
+        /// still escapes freely, as from a potato that was pricked or has split.
+        /// </summary>
+        public static PhysicalValue SkinLeak => new PhysicalValue(2.8e-10, "kg/(m2 s Pa)", "Worked out from a storage figure of 25 ng/(kg s Pa) for whole potatoes, from memory, not opened", "raw, mature skin", DataStatus.Estimated);
+        /// <summary>Water that stays on food when steam turns to water on it. More than this runs off.</summary>
+        public static PhysicalValue ClingingWater => new PhysicalValue(0.085, "kg/m2", "Worked out from Yamada 2002, doi 10.11428/jhej1987.53.331, Figure 5: 1.5% gained by a 40 g disc of 70.65 cm2", "potato after 5 minutes in steam at 100 C", DataStatus.Literature);
         /// <summary>Steam streaming out keeps most oil out of the pores while food fries.</summary>
         public static PhysicalValue PoresFilledWhileFrying => new PhysicalValue(0.07, "share of pores", "Fitted to the oil taken in while frying, Jia 2017 (37% of the total), and to METU 2015", "food in hot oil", DataStatus.Estimated);
 

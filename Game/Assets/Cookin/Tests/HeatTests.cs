@@ -144,7 +144,7 @@ namespace Cookin.Tests
             grid.Advance(1.0, Everywhere(grid, 95.0, 1e6));
             for (int i = 0; i < 900; i++) grid.Advance(1.0, Everywhere(grid, 95.0, 2000.0));
             double heat = grid.HeatHeld, start = grid.MeanTemperature, entered = grid.HeatIn, water = grid.WaterMass, steam = grid.SteamHeat;
-            Exposure[] air = Enumerable.Repeat(new Exposure(20.0, 12.0, 0.5 * Water.SaturatedVapour(20.0)), grid.Patches.Count).ToArray();
+            Exposure[] air = Enumerable.Repeat(Exposure.Air(20.0, 12.0, 0.5 * Water.SteamPressure(20.0), 20.0), grid.Patches.Count).ToArray();
             for (int i = 0; i < 600; i++) grid.Advance(1.0, air);
             TestContext.WriteLine($"10 min in air: {start:F1} to {grid.MeanTemperature:F1} C, lost {1.0 - grid.WaterMass / water:P1} of its water");
             Assert.That(grid.HeatHeld + grid.SteamHeat - steam - heat, Is.EqualTo(grid.HeatIn - entered).Within(1e-6).Percent);

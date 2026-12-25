@@ -6,30 +6,41 @@ namespace Cookin.Simulation
     /// <summary>What a spot on the surface is touching.</summary>
     public readonly struct Exposure
     {
-        /// <summary>How hot it is, in C, and how easily heat crosses, in W/m2K.</summary>
+        /// <summary>How hot it is, in C, and how easily heat crosses by touch, in W/m2K. Radiated heat comes on top.</summary>
         public readonly double Temperature, Transfer;
-        /// <summary>Water vapour in the air there, in kg/m3. Negative where the surface cannot dry into air.</summary>
+        /// <summary>Pressure of the water vapour in the air there, in Pa. Negative where no vapour can come or go.</summary>
         public readonly double Vapour;
-        /// <summary>The part of the transfer that comes from moving air. Only that part also carries vapour away; radiated heat does not.</summary>
+        /// <summary>The part of the transfer that comes from moving air, which also carries vapour.</summary>
         public readonly double Convection;
+        /// <summary>Temperature of the walls that the surface faces, in C, and the share of their radiated heat that it takes in. A share of 0 means no radiation.</summary>
+        public readonly double Walls, Emissivity;
         /// <summary>1 where the surface is wet with cooking oil.</summary>
         internal readonly byte InOil;
         public bool IsOil => InOil != 0;
 
-        public Exposure(double temperature, double transfer, double vapour = -1.0) : this(temperature, transfer, vapour, transfer) { }
+        public Exposure(double temperature, double transfer) : this(temperature, transfer, -1.0, 0.0, temperature, 0.0, 0) { }
 
         /// <summary>Touching hot oil.</summary>
-        public static Exposure Oil(double temperature, double transfer) => new Exposure(temperature, transfer, -1.0, transfer, 1);
+        public static Exposure Oil(double temperature, double transfer) => new Exposure(temperature, transfer, -1.0, 0.0, temperature, 0.0, 1);
 
-        public Exposure(double temperature, double transfer, double vapour, double convection) : this(temperature, transfer, vapour, convection, 0) { }
+        /// <summary>In air, facing walls that may be hotter or colder than that air.</summary>
+        /// <param name="vapour">Pressure of the water vapour in the air, in Pa.</param>
+        public static Exposure Air(double temperature, double convection, double vapour, double walls) =>
+            new Exposure(temperature, convection, vapour, convection, walls, KitchenData.FoodEmissivity.Value, 0);
 
-        Exposure(double temperature, double transfer, double vapour, double convection, byte inOil)
+        /// <summary>In air, with the heat transfer of a published experiment, radiation included.</summary>
+        public static Exposure Measured(double temperature, double transfer, double vapour, double convection) =>
+            new Exposure(temperature, transfer, vapour, convection, temperature, 0.0, 0);
+
+        Exposure(double temperature, double transfer, double vapour, double convection, double walls, double emissivity, byte inOil)
         {
-            InOil = inOil;
-            Convection = convection;
             Temperature = temperature;
             Transfer = transfer;
             Vapour = vapour;
+            Convection = convection;
+            Walls = walls;
+            Emissivity = emissivity;
+            InOil = inOil;
         }
     }
 
@@ -49,6 +60,8 @@ namespace Cookin.Simulation
         {
             public int Node;
             public double Area, Depth;
+            /// <summary>Share of it that is skin.</summary>
+            public double Skin;
             public Double3 Point, Normal;
         }
 
@@ -75,7 +88,7 @@ namespace Cookin.Simulation
         bool oily;
         readonly PieceHull hull;
         // Refreshed at the start of every Advance.
-        readonly double[] conductivity, movement, drain, heatFlow, waterFlow, patchFlow;
+        readonly double[] conductivity, movement, drain, drainHeat, dew, started, clinging, heatFlow, waterFlow, patchFlow, patchTransfer, patchOutside;
         /// <summary>Area of each patch as it is now that the food has shrunk.</summary>
         readonly double[] patchArea;
         double kept = 1.0;
@@ -90,14 +103,18 @@ namespace Cookin.Simulation
         public double HeatIn { get; private set; }
         /// <summary>Part of that heat which left again with steam and vapour, in joules.</summary>
         public double SteamHeat { get; private set; }
-        /// <summary>Water that has left since the start, in kg.</summary>
+        /// <summary>Water that has left since the start, less what steam has added, in kg.</summary>
         public double SteamMass { get; private set; }
+        /// <summary>Steam that turned to water on the food and ran off, in kg.</summary>
+        public double Dripped { get; private set; }
         /// <summary>Oil taken from the pot or pan since the start, in kg.</summary>
         public double OilTaken { get; private set; }
         /// <summary>How the piece has shrunk by now.</summary>
         public Squeeze Shape { get; private set; }
         /// <summary>Surface area as it is now, in m2.</summary>
         public double Area { get; private set; }
+        /// <summary>How thick the piece is to air flowing past, in metres. For a long piece this is its width.</summary>
+        public double Width => 4.0 * kept * piece.Volume / Area;
 
         /// <param name="hull">The piece's hull if it is already known, to save working it out again.</param>
         public CookingGrid(FoodPiece piece, PieceSurface surface, CookingModel model, PieceHull hull = null)
@@ -122,12 +139,18 @@ namespace Cookin.Simulation
             conductivity = new double[count];
             movement = new double[count];
             drain = new double[count];
+            drainHeat = new double[count];
+            dew = new double[count];
+            started = new double[count];
+            clinging = new double[count];
             FillNodes();
             LinkNodes();
             heatFlow = new double[linkTo.Length];
             waterFlow = new double[linkTo.Length];
             AttachSurface(surface);
             patchFlow = new double[patches.Length];
+            patchTransfer = new double[patches.Length];
+            patchOutside = new double[patches.Length];
             patchArea = new double[patches.Length];
             SpreadFilm();
             for (int n = 1; n < count && !drying; n++) drying = moisture[n] != moisture[0];
@@ -145,9 +168,11 @@ namespace Cookin.Simulation
             kept = Math.Min(keptMass / piece.DryMass, 1.0);
             Shape = new Squeeze(hull, piece.CentreOfMass, kept);
             Area = 0.0;
+            Array.Clear(clinging, 0, clinging.Length);
             for (int p = 0; p < patches.Length; p++)
             {
                 patchArea[p] = patches[p].Area * Shape.AreaLeft(patches[p].Normal);
+                clinging[patches[p].Node] += CookingData.ClingingWater.Value * patchArea[p];
                 Area += patchArea[p];
             }
         }
@@ -358,6 +383,7 @@ namespace Cookin.Simulation
             var gathered = new Dictionary<long, Patch>();
             foreach (int[] triangles in new[] { surface.SkinTriangles, surface.FleshTriangles })
             {
+                double skin = triangles == surface.SkinTriangles ? 1.0 : 0.0;
                 for (int t = 0; t < triangles.Length; t += 3)
                 {
                     Double3 a = surface.Positions[triangles[t]], b = surface.Positions[triangles[t + 1]], c = surface.Positions[triangles[t + 2]];
@@ -372,6 +398,7 @@ namespace Cookin.Simulation
                     gathered.TryGetValue(key, out Patch patch);
                     patch.Node = node;
                     patch.Area += area;
+                    patch.Skin += skin * area;
                     patch.Depth += area / depth;
                     patch.Point += point * area;
                     patch.Normal += normal * area;
@@ -387,6 +414,7 @@ namespace Cookin.Simulation
             {
                 patches[i].Depth = patches[i].Area / patches[i].Depth;
                 patches[i].Point *= 1.0 / patches[i].Area;
+                patches[i].Skin /= patches[i].Area;
                 patches[i].Normal = patches[i].Normal.Normalized;
                 firstPatch[patches[i].Node + 1]++;
             }
@@ -454,11 +482,12 @@ namespace Cookin.Simulation
             if (seconds <= 0.0) return;
             if (exposures.Length != patches.Length) throw new ArgumentException("There must be one exposure for each patch.");
             for (int p = 0; p < exposures.Length && !drying; p++)
-                drying = values.Cooks != 0 && (exposures[p].Vapour >= 0.0 || exposures[p].Temperature > values.Boiling);
+                drying = values.Cooks != 0 && (exposures[p].Vapour >= 0.0 || Math.Max(exposures[p].Temperature, exposures[p].Walls) > values.Boiling);
 
             int chunks = (NodeCount + ChunkSize - 1) / ChunkSize;
             var totals = new CookingKernel.Totals[chunks];
-            fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, moves = movement, areas = patchArea, drained = drain,
+            fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, moves = movement, areas = patchArea, drained = drain, drainedHeat = drainHeat, dews = dew, starts = started, clings = clinging,
+                patchMoves = patchTransfer, patchOut = patchOutside,
                 sizes = linkSize, heat = heatFlow, water = waterFlow, patch = patchFlow, starchRate = model.StarchRate, starchLimit = model.StarchLimit, firmnessLimit = model.FirmnessLimit,
                 softeningRate = model.SofteningRate, browningRate = model.BrowningRate, waterMovement = model.WaterMovement,
                 boilingAt = model.BoilingAt, activity = model.Activity)
@@ -469,7 +498,8 @@ namespace Cookin.Simulation
             {
                 var g = new CookingKernel.Grid
                 {
-                    Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Movement = moves, PatchArea = areas, Kept = kept, Drain = drained,
+                    Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Movement = moves, PatchArea = areas, Kept = kept, Drain = drained, DrainHeat = drainedHeat, Dew = dews, Started = starts, Clinging = clings,
+                    PatchTransfer = patchMoves, PatchOutside = patchOut,
                     LinkSize = sizes, HeatFlow = heat, WaterFlow = water, PatchFlow = patch, Starch = s, Firmness = f, Browning = b,
                     FirstLink = links, LinkTo = to, FirstPatch = firstOf, Patches = outside, Exposures = touching,
                     StarchRate = starchRate, StarchLimit = starchLimit, FirmnessLimit = firmnessLimit, SofteningRate = softeningRate, BrowningRate = browningRate, WaterMovement = waterMovement,
@@ -506,6 +536,7 @@ namespace Cookin.Simulation
                 HeatIn += total.Entered;
                 SteamHeat += total.SteamHeat;
                 SteamMass += total.SteamMass;
+                Dripped += total.Dripped;
             }
             if (values.Cooks == 0) return;
             if (drying) Shrink(left);
@@ -647,13 +678,13 @@ namespace Cookin.Simulation
         }
 
         /// <summary>Temperature of the outermost layer, averaged over the whole surface, during the last Advance.</summary>
-        public double SurfaceTemperature(Exposure[] exposures)
+        public double SurfaceTemperature()
         {
             double sum = 0.0, area = 0.0;
             for (int p = 0; p < patches.Length; p++)
             {
-                double inside = now[patches[p].Node], outside = exposures[p].Temperature;
-                sum += patchArea[p] * outside - patchFlow[p] * (outside - inside) / exposures[p].Transfer;
+                double inside = now[patches[p].Node], outside = patchOutside[p];
+                sum += patchArea[p] * outside - patchFlow[p] * (outside - inside) / patchTransfer[p];
                 area += patchArea[p];
             }
             return sum / area;

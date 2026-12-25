@@ -24,7 +24,7 @@ namespace Cookin.Interaction
         const double ShortestVisit = 5.0;
 
         [SerializeField] Worktop worktop;
-        [SerializeField] Vector3 potFloor, panFloor;
+        [SerializeField] Vector3 potFloor, panFloor, ovenShelf, fryerShelf, steamerFloor;
         [SerializeField] float potRadius, potDepth, potFilling, panRadius, panDepth, panFilling;
 
         sealed class Job
@@ -33,8 +33,12 @@ namespace Cookin.Interaction
             public PieceModel Model;
             public PieceCooking Cooking;
             public Placement Place;
+            /// <summary>Height of its middle, in metres.</summary>
+            public double Height;
             public Spot Spot;
             public double Heat;
+            /// <summary>Share of the heat in an oven or air fryer that goes to food above this piece.</summary>
+            public double Above;
         }
 
         /// <summary>One piece's time in a pot or pan, for the recipe.</summary>
@@ -71,7 +75,8 @@ namespace Cookin.Interaction
         /// <summary>The cooking being worked out right now, which must finish before the food can be changed.</summary>
         public Task Running => batch;
 
-        void Awake() => Kitchen = new Kitchen(SceneScale.ToFood(potFloor), potRadius, potDepth, potFilling, SceneScale.ToFood(panFloor), panRadius, panDepth, panFilling);
+        void Awake() => Kitchen = new Kitchen(SceneScale.ToFood(potFloor), potRadius, potDepth, potFilling, SceneScale.ToFood(panFloor), panRadius, panDepth, panFilling,
+            SceneScale.ToFood(ovenShelf), SceneScale.ToFood(fryerShelf), SceneScale.ToFood(steamerFloor));
 
         void OnDestroy() => batch?.Wait();
 
@@ -145,10 +150,10 @@ namespace Cookin.Interaction
                 Spot spot = SpotOf(piece);
                 Track(piece, spot);
                 if (spot == Spot.Pot) sunk += piece.Reading.Volume * piece.Sunk;
-                bool heating = spot != Spot.Air && VesselAt(spot).Temperature > CoolEnough;
+                bool heating = spot != Spot.Air && Kitchen.HeaterAt(spot).Temperature > CoolEnough;
                 bool cooling = piece.Cooking != null && piece.Reading.Hottest > CoolEnough;
                 bool unknown = piece.Cooking == null && !piece.Food.IsRaw;
-                if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = place, Spot = spot });
+                if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = place, Height = place.ToKitchen(piece.Food.CentreOfMass).Y, Spot = spot });
             }
 
             if (batchSeconds == 0.0 && jobs.Count == 0) return;
@@ -170,18 +175,34 @@ namespace Cookin.Interaction
             for (int i = 0; i < stretches; i++)
             {
                 double step = seconds / stretches;
-                Workers.ForEach(work, job => job.Heat = job.Cooking.Advance(Kitchen, job.Place, step, potLevel));
-                double potHeat = 0.0, panHeat = 0.0;
+                StackUp(work, Spot.Oven);
+                StackUp(work, Spot.AirFryer);
+                Workers.ForEach(work, job => job.Heat = job.Cooking.Advance(Kitchen, job.Place, step, potLevel, job.Above));
+                double potHeat = 0.0, panHeat = 0.0, ovenHeat = 0.0, ovenSteam = 0.0, fryerHeat = 0.0, fryerSteam = 0.0, steamTaken = 0.0;
                 foreach (Job job in work)
                 {
                     if (job.Spot == Spot.Pot) potHeat += job.Heat;
                     if (job.Spot == Spot.Pan) panHeat += job.Heat;
+                    if (job.Spot == Spot.Oven) (ovenHeat, ovenSteam) = (ovenHeat + job.Heat, ovenSteam + job.Cooking.SteamGiven);
+                    if (job.Spot == Spot.AirFryer) (fryerHeat, fryerSteam) = (fryerHeat + job.Heat, fryerSteam + job.Cooking.SteamGiven);
+                    if (job.Spot == Spot.Steamer) steamTaken -= job.Cooking.SteamGiven;
                     if (job.Cooking.OilTaken != 0.0) job.Cooking.Fryer?.GiveOil(job.Cooking.OilTaken);
                 }
                 Kitchen.Pot.Advance(step, potHeat);
                 Kitchen.Pan.Advance(step, panHeat);
+                Kitchen.Oven.Advance(step, ovenHeat, ovenSteam);
+                Kitchen.AirFryer.Advance(step, fryerHeat, fryerSteam);
+                Kitchen.Steamer.Advance(step, steamTaken);
             }
             Workers.ForEach(work, job => job.Cooking.Describe());
+        }
+
+        /// <summary>Works out how much of the heat in an oven or air fryer is gone before its air gets to each piece.</summary>
+        static void StackUp(List<Job> work, Spot spot)
+        {
+            Job[] inside = work.Where(job => job.Spot == spot).ToArray();
+            double[] above = HotBox.HeatAbove(inside.Select(job => job.Height).ToArray(), inside.Select(job => job.Cooking.HeatRate).ToArray());
+            for (int i = 0; i < inside.Length; i++) inside[i].Above = above[i];
         }
 
         void Finish()
@@ -197,7 +218,7 @@ namespace Cookin.Interaction
             foreach (Job job in jobs)
                 if (job.Piece && job.Piece.Model == job.Model) job.Piece.Take(job.Cooking);
             foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
-                visit.Value.MediumTimesSeconds += VesselAt(visit.Value.Step.Spot).Temperature * batchSeconds;
+                visit.Value.MediumTimesSeconds += Kitchen.HeaterAt(visit.Value.Step.Spot).Temperature * batchSeconds;
             if (batchSeconds > 0.0) Cooked?.Invoke();
             else Recalled?.Invoke();
             if (Alarm.HasValue && Clock >= Alarm.Value - 1e-6) Ring("Time is up.");
@@ -216,12 +237,12 @@ namespace Cookin.Interaction
                 Leave(piece);
             }
             if (spot == Spot.Air) return;
-            Vessel vessel = VesselAt(spot);
+            IHeater heater = Kitchen.HeaterAt(spot);
             visits[piece] = new Visit
             {
                 Step = new Step
                 {
-                    Kind = StepKind.Heat, Start = Clock, Spot = spot, Contents = vessel.Contents, MediumAtStart = vessel.Temperature,
+                    Kind = StepKind.Heat, Start = Clock, Spot = spot, Contents = heater is Vessel vessel ? vessel.Contents : Contents.Nothing, MediumAtStart = heater.Temperature,
                     Pieces = new[] { Worktop.Note(piece) }
                 }
             };
@@ -247,7 +268,7 @@ namespace Cookin.Interaction
             return step.Medium < 45.0 ? null : step;
         }
 
-        /// <summary>Whether a piece, as it is now, has been in the pot or pan long enough to count.</summary>
+        /// <summary>Whether a piece, as it is now, has been at this spot in the heat long enough to count.</summary>
         public bool HasBeenIn(KitchenPiece piece, Spot spot) =>
             visits.TryGetValue(piece, out Visit visit) && visit.Step.Spot == spot
             || worktop.Story.Steps.Any(step => step.Kind == StepKind.Heat && step.Spot == spot && step.Pieces[0].Id == piece.Food.Id);
@@ -279,10 +300,26 @@ namespace Cookin.Interaction
             }
         }
 
-        /// <summary>Middle of a pot's or pan's floor, in the scene.</summary>
-        public Vector3 FloorOf(Spot spot) => spot == Spot.Pan ? panFloor : potFloor;
-        /// <summary>Inner radius of a pot or pan, in the scene.</summary>
-        public float RadiusOf(Spot spot) => (spot == Spot.Pan ? panRadius : potRadius) * SceneScale.UnitsPerMetre;
+        /// <summary>Middle of the floor or shelf that food lies on, in the scene.</summary>
+        public Vector3 FloorOf(Spot spot)
+        {
+            switch (spot)
+            {
+                case Spot.Pan: return panFloor;
+                case Spot.Oven: return ovenShelf;
+                case Spot.AirFryer: return fryerShelf;
+                case Spot.Steamer: return steamerFloor + Vector3.up * ((float)Steamer.ShelfHeight * SceneScale.UnitsPerMetre);
+                default: return potFloor;
+            }
+        }
+
+        /// <summary>From that middle to the sides, in the scene. A round place has its radius twice.</summary>
+        public Vector2 ReachOf(Spot spot)
+        {
+            HotBox box = Kitchen.BoxAt(spot);
+            if (box != null) return new Vector2((float)box.HalfWidth, (float)box.HalfDepth) * SceneScale.UnitsPerMetre;
+            return Vector2.one * ((spot == Spot.Pan ? panRadius : spot == Spot.Steamer ? (float)Kitchen.SteamerRadius : potRadius) * SceneScale.UnitsPerMetre);
+        }
 
         bool IsOverPot(KitchenPiece piece)
         {
@@ -291,6 +328,7 @@ namespace Cookin.Interaction
         }
 
         /// <summary>How strongly the pot is stirring itself, 0 to 1.</summary>
-        public float Churn => Kitchen.Pot.IsBoiling ? Mathf.Clamp01((float)(Kitchen.Pot.SteamRate * Water.LatentHeat.Value / KitchenData.BoilingPower.Value)) : 0f;
+        public float Churn => ChurnOf(Kitchen.Pot);
+        public static float ChurnOf(Vessel vessel) => vessel.IsBoiling ? Mathf.Clamp01((float)(vessel.SteamRate * Water.LatentHeat.Value / KitchenData.BoilingPower.Value)) : 0f;
     }
 }

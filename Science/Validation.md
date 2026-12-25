@@ -1,6 +1,29 @@
 # How the simulation compares with published experiments
 
-Run by `ValidationTests` on 25 December 2026, after phase P2. "Fitted" means the number was used to set the model, so it proves nothing. "Typical miss" is the root mean square difference. This is not a check against our own kitchen; that is phase P8.
+Run by `ValidationTests` and `OvenTests` on 25 December 2026, after phase P3. "Fitted" means the number was used to set the model, so it proves nothing. "Typical miss" is the root mean square difference. This is not a check against our own kitchen; that is phase P8.
+
+## Oven, air fryer and steam (phase P3)
+
+The published numbers and what was fitted are described in `Research - oven, air fryer and steam.md`. Changing how food meets the air left every frying and boiling comparison below as it was.
+
+| Experiment | Published | Simulated | Verdict |
+|---|---|---|---|
+| **Oven with and without steam.** Discs of 50 x 20 mm, weight change after 15 min in dry air at 100 / 150 / 250 C (Yamada 2002) | -17 / -21 / -33% | -17 / -22 / -36% | Agrees. Typical miss over all times 1.7% of the raw weight. Not fitted |
+| Same with 58% steam | -4.5 / -15.5 / -33% | -1 / -16 / -35% | Agrees. Typical miss 1.8%. Not fitted |
+| Same with 85% steam | -3 / -15 / -32.5% | +2 / -13 / -35% | Typical miss 2.1%. The weight gained in the first minutes was used to set how much water clings |
+| Middle of the disc heating up, C per minute, dry air at 100 / 150 / 200 / 250 C | 1.7 / 3.6 / 6.2 / 9.6 | 1.9 / 3.2 / 4.3 / 5.2 | Good up to 150 C. **Known miss** above: about half as fast at 250 C |
+| Same with 85% steam | 9.7 / 19.5 / 17.0 / 14.0 | 10.1 / 10.1 / 10.0 / 9.8 | Good at 100 C. **Known miss** above. The published values jump about |
+| Edge of the disc in dry air at 200 / 250 C | 19.7 / 25.5 | 6.5 / 8.3 | **Known miss**, far too slow. The published edge does not fit the paper's own weight and heat figures. Perhaps heat travelled along the thermometer; that is our guess |
+| Disc steamed at 100 C for 15 min | loses 3% | gains 2% | **Known miss**. Real potato starts to lose water, the simulated one does not |
+| **Air fryer.** 300 g of frozen fries, water after 12 / 18 / 24 min at 180 C (Dong 2022) | 61 / 52 / 35% | 52 / 44 / 35% | Too dry early, right at the end. Typical miss 6.0 / 4.8 / 4.8 points at 180 / 190 / 200 C. **Fitted**: one number, the air flow, for all fifteen values |
+| Their lightness after 24 min at 180 / 190 / 200 C | 69 / 69 / 65 | 77 / 73 / 67 | Fair at 200 C, too pale at 180 C. Not fitted |
+| 100 g of fries, 8 min at 200 C, in a machine that stirs (Coria-Hernandez 2023) | 53% of the weight lost | 26% | **Known miss**, half as much. So one air flow does not suit every machine |
+| **Single fries hung in moving air**, water left after 1000 / 2000 / 3000 / 4000 s at 120 C (Somashekar 2020) | 0.54 / 0.31 / 0.19 / 0.11 | 0.41 / 0.20 / 0.09 / 0.02 | **Known miss**, dries too fast. Typical miss 0.11 at 120 C and 0.06 at 100 C. Middle within 10 C |
+| **Whole potato in its skin**, one hour in the oven (Wilson 2002, seen only in a search result, size and temperature unknown) | 15 to 20% lost | 23% at 200 C, 244 g, middle 95 C | Only a loose check |
+
+The heating speeds and the Coria-Hernandez row come from a separate calculation with the same code; the rest is run by the tests.
+
+**Never checked:** how different the top and the bottom of a full basket are. In the simulation 260 g of chips, not turned, are golden on top and nearly raw underneath after 15 minutes at 180 C. The idea is right, the size of the difference is a guess.
 
 ## What phase P2 changed
 
@@ -39,7 +62,7 @@ Five got better, two stayed about the same and two got worse. **The studies cont
 | Sticks of 12 mm after 6 min at 150 / 170 / 190 C (Dehghannya 2026) | 0.63 / 0.45 / 0.35 left | 0.47 / 0.39 / 0.34 | Good at 170 and 190 C. **Known miss** at 150 C |
 | Slices of 5 mm at 150 C (Sahin 1999) | 0.36 left at 2 min | 0.67 | **Known miss**, far too slow |
 | Cylinders of 6 mm after 10 s at 160 / 190 C (Huang and Fu 2014) | 0.82 / 0.76 left | 1.00 / 0.99 | **Known miss**, drying starts too late |
-| 10 mm slab in 51 C air, 1 / 2 / 4 h (Boutelba 2018) | 0.72 / 0.51 / 0.31 left | 0.65 / 0.45 / 0.27 | Fair. Used to choose the water movement |
+| 10 mm slab in 51 C air, 1 / 2 / 4 h (Boutelba 2018) | 0.72 / 0.51 / 0.31 left | 0.65 / 0.45 / 0.26 | Fair. Used to choose the water movement |
 | **Colour.** 20 readings of factory fries, 2 to 6 min at 160 to 185 C (Schuten 2004) | grade 2.1 to 3.7 | one straight line fits all, correlation 0.92 | Agrees. By temperature the line is off by 0.01 / 0.03 / 0.12 / 0.15 of a grade |
 | Time to the wanted colour at 177.5 C, same report | 5.84 min | 5.3 min | Fitted |
 | Same at 185 C | 3.0 min | 4.0 min | 33% too slow (before: 53%) |

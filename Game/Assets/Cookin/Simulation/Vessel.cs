@@ -13,12 +13,12 @@ namespace Cookin.Simulation
     /// A pot or pan on its own ring. It has one temperature throughout. The ring holds the chosen temperature the way an
     /// induction hob with a sensor does, but only within its power, so cold food really does cool the pot down.
     /// </summary>
-    public sealed class Vessel
+    public sealed class Vessel : IHeater
     {
         /// <summary>Watts added for each degree below the chosen temperature.</summary>
         const double Eagerness = 400.0;
 
-        public readonly string Name;
+        public string Name { get; }
         /// <summary>Middle of the inside floor, in metres.</summary>
         public readonly Double3 Floor;
         public readonly double Radius, Depth;

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.IO;
 using Cookin.Interaction;
+using Cookin.Simulation;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -23,6 +24,11 @@ namespace Cookin.Rendering.Editor
 
         static Vector3 PotFloor => Millimetres(-160f, HobTop + BaseThickness, 440f);
         static Vector3 PanFloor => Millimetres(165f, HobTop + BaseThickness, 440f);
+
+        /// <summary>Where food lies in the oven and the air fryer, and the floor of the steamer's pot.</summary>
+        static Vector3 OvenShelf => Millimetres(780f, 50f, 440f);
+        static Vector3 FryerShelf => Millimetres(1180f, 50f, 440f);
+        static Vector3 SteamerFloor => Millimetres(1450f, HobTop + BaseThickness, 440f);
 
         static Vector3 TrayCentre => Millimetres(-290f, 0f, 0f);
 
@@ -47,7 +53,7 @@ namespace Cookin.Rendering.Editor
         {
             var camera = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
             camera.gameObject.AddComponent<AudioListener>();
-            Set(camera.gameObject.AddComponent<KitchenCamera>(), ("focus", Millimetres(0f, 30f, 0f)), ("board", Millimetres(0f, 30f, 0f)), ("stove", Millimetres(0f, 40f, 440f)));
+            Set(camera.gameObject.AddComponent<KitchenCamera>(), ("focus", Millimetres(0f, 30f, 0f)), ("board", Millimetres(0f, 30f, 0f)), ("stove", Millimetres(0f, 40f, 440f)), ("oven", Millimetres(950f, 50f, 440f)));
             camera.fieldOfView = 38f;
             camera.nearClipPlane = 0.1f;
             camera.farClipPlane = 100f;
@@ -67,7 +73,7 @@ namespace Cookin.Rendering.Editor
 
         static void AddTableAndBoard()
         {
-            AddBox("Table", new Vector3(0f, -50f, 0f), new Vector3(2400f, 100f, 1600f), Paint("Table", 0.50f, 0.55f, 0.58f));
+            AddBox("Table", new Vector3(350f, -50f, 0f), new Vector3(3100f, 100f, 1600f), Paint("Table", 0.50f, 0.55f, 0.58f));
             AddBox("Board", new Vector3(0f, BoardTop / 2f, 0f), new Vector3(360f, BoardTop, 240f), Paint("Board", 0.36f, 0.23f, 0.14f));
         }
 
@@ -90,14 +96,74 @@ namespace Cookin.Rendering.Editor
             var worktop = new GameObject("Worktop").AddComponent<Worktop>();
             var cookery = new GameObject("Stove").AddComponent<Cookery>();
             Set(cookery, ("worktop", worktop), ("potFloor", PotFloor), ("potRadius", PotRadius * 0.001f), ("potDepth", PotDepth * 0.001f), ("potFilling", PotFilling * 0.001f),
-                ("panFloor", PanFloor), ("panRadius", PanRadius * 0.001f), ("panDepth", PanDepth * 0.001f), ("panFilling", PanFilling * 0.001f));
+                ("panFloor", PanFloor), ("panRadius", PanRadius * 0.001f), ("panDepth", PanDepth * 0.001f), ("panFilling", PanFilling * 0.001f), ("ovenShelf", OvenShelf), ("fryerShelf", FryerShelf), ("steamerFloor", SteamerFloor));
             Transform stove = cookery.transform;
             AddBox("Hob", new Vector3(0f, HobTop / 2f, 440f), new Vector3(660f, HobTop, 330f), Paint("Hob", 0.06f, 0.06f, 0.07f), stove);
             Material pot = SeeThrough(Paint("Pot", 0.72f, 0.80f, 0.84f, 0.30f)), pan = Paint("Pan", 0.13f, 0.13f, 0.14f);
             AddVessel(false, "Pot", PotFloor, PotRadius, PotDepth, 0f, pot, stove, worktop, cookery);
             AddVessel(true, "Pan", PanFloor, PanRadius, PanDepth, 18f, pan, stove, worktop, cookery);
+            AddOvens(stove, worktop, cookery);
             AddBox("Pan Handle", new Vector3(165f + PanRadius + 105f, 46f, 440f), new Vector3(190f, 12f, 24f), pan, stove);
             return (worktop, cookery);
+        }
+
+        /// <summary>Plain boxes with a glass front and top, so the food inside can be seen.</summary>
+        static void AddOvens(Transform stove, Worktop worktop, Cookery cookery)
+        {
+            const float metres = 1000f;
+            Material body = Paint("Oven Body", 0.20f, 0.21f, 0.23f), metal = Paint("Oven Tray", 0.42f, 0.44f, 0.46f), glass = SeeThrough(Paint("Oven Glass", 0.70f, 0.80f, 0.85f, 0.12f));
+            AddHotBox("Oven", 0, OvenShelf, (float)Kitchen.OvenHalfWidth * metres, (float)Kitchen.OvenHalfDepth * metres, (float)Kitchen.OvenHeight * metres);
+            AddHotBox("Air Fryer", 1, FryerShelf, (float)Kitchen.FryerHalfWidth * metres, (float)Kitchen.FryerHalfWidth * metres, (float)Kitchen.FryerHeight * metres);
+
+            const float radius = (float)Kitchen.SteamerRadius * metres, shelf = (float)Steamer.ShelfHeight * metres, depth = shelf + (float)Steamer.LidHeight * metres;
+            AddBox("Steamer Hob", new Vector3(1450f, HobTop / 2f, 440f), new Vector3(250f, HobTop, 250f), Paint("Steamer Hob", 0.06f, 0.06f, 0.07f), stove);
+            GameObject pot = AddMesh("Steamer", VesselMesh("Steamer", radius, depth, 0f), new[] { SeeThrough(Paint("Steamer", 0.72f, 0.80f, 0.84f, 0.25f)) });
+            pot.transform.SetParent(stove, false);
+            pot.transform.position = SteamerFloor;
+            pot.AddComponent<MeshCollider>().sharedMesh = pot.GetComponent<MeshFilter>().sharedMesh;
+            GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            plate.name = "Steamer Shelf";
+            plate.transform.SetParent(stove, false);
+            plate.transform.position = SteamerFloor + Millimetres(0f, shelf - 1.5f, 0f);
+            plate.transform.localScale = new Vector3(2f * radius - 2f, 1.5f, 2f * radius - 2f) * SceneScale.UnitsPerMillimetre;
+            plate.GetComponent<Renderer>().sharedMaterial = metal;
+            Object.DestroyImmediate(plate.GetComponent<Collider>());
+            MeshCollider solid = plate.AddComponent<MeshCollider>();
+            solid.sharedMesh = plate.GetComponent<MeshFilter>().sharedMesh;
+            solid.convex = true;
+            Renderer ring = AddDisc("Steamer Ring", radius * 1.12f, Unlit("Steamer Ring", new Color(0.2f, 0.05f, 0.04f)), stove);
+            ring.transform.position = Millimetres(1450f, HobTop + 0.6f, 440f);
+            Renderer water = AddDisc("Steamer Water", radius - 0.5f, SeeThrough(Paint("Steamer Water", 0.55f, 0.75f, 0.88f, 0.30f)), stove);
+            AddView("Steamer", 2, ring, water, radius * 0.7f, SteamerFloor + Millimetres(0f, depth, 0f));
+
+            void AddHotBox(string name, int which, Vector3 floor, float x, float z, float height)
+            {
+                Transform box = new GameObject(name).transform;
+                box.SetParent(stove, false);
+                box.position = floor;
+                const float wall = 12f, tray = 3f;
+                float below = floor.y / SceneScale.UnitsPerMillimetre;
+                AddBox(name + " Tray", new Vector3(0f, -tray / 2f, 0f), new Vector3(2f * x, tray, 2f * z), metal, box);
+                AddBox(name + " Base", new Vector3(0f, -below + 15f, 0f), new Vector3(2f * (x + wall), 30f, 2f * (z + wall)), body, box);
+                AddBox(name + " Left", new Vector3(-x - wall / 2f, (height - below) / 2f, 0f), new Vector3(wall, height + below, 2f * (z + wall)), body, box);
+                AddBox(name + " Right", new Vector3(x + wall / 2f, (height - below) / 2f, 0f), new Vector3(wall, height + below, 2f * (z + wall)), body, box);
+                AddBox(name + " Back", new Vector3(0f, (height - below) / 2f, z + wall / 2f), new Vector3(2f * x, height + below, wall), body, box);
+                // The front keeps food in, but food may be put in through the top.
+                AddBox(name + " Front", new Vector3(0f, (height - below) / 2f, -z - wall / 2f), new Vector3(2f * x, height + below, wall), glass, box);
+                GameObject top = AddBox(name + " Top", new Vector3(0f, height + 2f, 0f), new Vector3(2f * (x + wall), 4f, 2f * (z + wall)), glass, box);
+                Object.DestroyImmediate(top.GetComponent<Collider>());
+                GameObject glow = AddBox(name + " Heat", new Vector3(0f, height - 14f, z - 5f), new Vector3(1.8f * x, 6f, 6f), Unlit(name + " Heat", new Color(0.2f, 0.05f, 0.04f)), box);
+                Object.DestroyImmediate(glow.GetComponent<Collider>());
+                AddView(name, which, glow.GetComponent<Renderer>(), null, 0.5f * z, floor + Millimetres(0f, height, 0f));
+            }
+
+            void AddView(string name, int which, Renderer glow, Renderer liquid, float spread, Vector3 top)
+            {
+                ParticleSystem steam = AddParticles(name + " Steam", spread, 25f, 60f, 1.6f, 1.6f, new Color(1f, 1f, 1f, 0.07f), stove);
+                steam.transform.position = top;
+                Set(new GameObject(name + " View").AddComponent<OvenView>(), ("cookery", cookery), ("worktop", worktop), ("which", which), ("glow", glow), ("liquid", liquid), ("steam", steam),
+                    ("cold", new Color(0.10f, 0.10f, 0.11f)), ("hot", new Color(1f, 0.20f, 0.06f)));
+            }
         }
 
         static void AddVessel(bool isPan, string name, Vector3 floor, float radius, float depth, float flare, Material paint, Transform stove, Worktop worktop, Cookery cookery)
@@ -393,6 +459,7 @@ namespace Cookin.Rendering.Editor
                 else if (value is Color colour) property.colorValue = colour;
                 else if (value is float number) property.floatValue = number;
                 else if (value is bool yes) property.boolValue = yes;
+                else if (value is int whole) property.intValue = whole;
                 else property.objectReferenceValue = (Object)value;
             }
             target.ApplyModifiedPropertiesWithoutUndo();

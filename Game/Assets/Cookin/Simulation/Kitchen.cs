@@ -30,34 +30,70 @@ namespace Cookin.Simulation
     {
         Air,
         Pot,
-        Pan
+        Pan,
+        Oven,
+        AirFryer,
+        Steamer
     }
 
-    /// <summary>The stove and the air. Works out what every part of a piece's surface is touching.</summary>
+    /// <summary>The stove, the oven, the air fryer, the steamer and the air. Works out what every part of a piece's surface is touching.</summary>
     public sealed class Kitchen
     {
         /// <summary>Food this close to the pan counts as touching it. Real food sags a little into full contact.</summary>
         const double ContactGap = 0.0004;
         /// <summary>Beyond this gap the pan heats the food through moving air, not through a still layer.</summary>
         const double StillAir = 0.004;
+        /// <summary>Steam in the air above hot water without a lid, against the most it could hold.</summary>
+        const double SteamOverPot = 0.9;
+
+        /// <summary>Inside sizes from the middle of the shelf, in metres.</summary>
+        public const double OvenHalfWidth = 0.21, OvenHalfDepth = 0.17, OvenHeight = 0.16, FryerHalfWidth = 0.11, FryerHeight = 0.10, SteamerRadius = 0.10;
+        /// <summary>Water in the steamer, in m3.</summary>
+        const double SteamerFilling = 0.0015;
 
         public readonly Vessel Pot, Pan;
-        readonly double room = KitchenData.RoomTemperature.Value, convection = KitchenData.AirConvection.Value, airTransfer, roomVapour;
+        public readonly HotBox Oven, AirFryer;
+        public readonly Steamer Steamer;
+        readonly double room = KitchenData.RoomTemperature.Value, convection = KitchenData.AirConvection.Value;
 
-        public Kitchen(Double3 potFloor, double potRadius, double potDepth, double potFilling, Double3 panFloor, double panRadius, double panDepth, double panFilling)
+        /// <summary>Pressure of the water vapour in the kitchen air, in Pa.</summary>
+        public static double RoomVapour => KitchenData.RoomHumidity.Value * Water.SteamPressure(KitchenData.RoomTemperature.Value);
+
+        public Kitchen(Double3 potFloor, double potRadius, double potDepth, double potFilling, Double3 panFloor, double panRadius, double panDepth, double panFilling,
+            Double3 ovenShelf, Double3 fryerShelf, Double3 steamerFloor)
         {
             Pot = new Vessel("Pot", potFloor, potRadius, potDepth, potFilling, Contents.Water, KitchenData.PotHeat.Value, KitchenData.PotLoss.Value);
             Pan = new Vessel("Pan", panFloor, panRadius, panDepth, panFilling, Contents.Oil, KitchenData.PanHeat.Value, KitchenData.PanLoss.Value);
             Pan.Set(false, 180.0);
-            airTransfer = convection + KitchenData.AirRadiation.Value;
-            roomVapour = KitchenData.RoomHumidity.Value * Water.SaturatedVapour(room);
+            Oven = HotBox.Oven(ovenShelf, OvenHalfWidth, OvenHalfDepth, OvenHeight);
+            AirFryer = HotBox.AirFryer(fryerShelf, FryerHalfWidth, FryerHalfWidth, FryerHeight);
+            Steamer = new Steamer(steamerFloor, SteamerRadius, SteamerFilling);
         }
 
         public Spot SpotOf(Double3 point)
         {
             if (IsIn(Pot, point)) return Spot.Pot;
-            return IsIn(Pan, point) ? Spot.Pan : Spot.Air;
+            if (IsIn(Pan, point)) return Spot.Pan;
+            if (Oven.Holds(point)) return Spot.Oven;
+            if (AirFryer.Holds(point)) return Spot.AirFryer;
+            return Steamer.Holds(point) ? Spot.Steamer : Spot.Air;
         }
+
+        /// <summary>What heats food at this spot, or null in the open air.</summary>
+        public IHeater HeaterAt(Spot spot)
+        {
+            switch (spot)
+            {
+                case Spot.Pot: return Pot;
+                case Spot.Pan: return Pan;
+                case Spot.Oven: return Oven;
+                case Spot.AirFryer: return AirFryer;
+                case Spot.Steamer: return Steamer;
+                default: return null;
+            }
+        }
+
+        public HotBox BoxAt(Spot spot) => spot == Spot.Oven ? Oven : spot == Spot.AirFryer ? AirFryer : null;
 
         static bool IsIn(Vessel vessel, Double3 point)
         {
@@ -68,12 +104,18 @@ namespace Cookin.Simulation
         /// <summary>Fills in what each patch of a piece is touching.</summary>
         /// <param name="steamFlux">Steam the piece has been giving off, in kg per m2 and second. It stirs the oil.</param>
         /// <param name="potLevel">Height of the liquid in the pot above its floor, in metres.</param>
-        public void Expose(IReadOnlyList<CookingGrid.Patch> patches, Placement place, double steamFlux, double potLevel, Exposure[] touching)
+        /// <param name="width">How thick the piece is to air flowing past, in metres.</param>
+        /// <param name="above">In an oven or air fryer, the share of the heat taken by food above this piece, counting half of its own.</param>
+        public void Expose(IReadOnlyList<CookingGrid.Patch> patches, Placement place, double steamFlux, double potLevel, double width, double above, Exposure[] touching)
         {
-            var air = new Exposure(room, airTransfer, roomVapour, convection);
+            var air = Exposure.Air(room, convection, RoomVapour, room);
             Exposure liquid = PotLiquid(steamFlux);
-            // Air above a hot pot is as warm as the pot and full of steam, so nothing dries there.
-            var steam = new Exposure(Math.Min(Pot.Temperature, Water.BoilingPoint.Value), airTransfer);
+            // Air above hot water is as warm as the water and nearly full of steam.
+            double steamy = Math.Min(Pot.Temperature, Water.BoilingPoint.Value), warm = 0.5 * (room + Pot.Temperature);
+            Exposure overPot = Pot.Contents == Contents.Water ? Exposure.Air(steamy, convection, SteamOverPot * Water.SteamPressure(steamy), steamy) : Exposure.Air(warm, convection, RoomVapour, warm);
+            Exposure ovenAir = InBox(Oven, width, above), fryerAir = InBox(AirFryer, width, above);
+            double steam = Math.Min(Steamer.Temperature, Water.BoilingPoint.Value);
+            Exposure inSteam = Exposure.Air(steam, convection, Steamer.Vapour, steam);
             for (int i = 0; i < touching.Length; i++)
             {
                 Double3 point = place.ToKitchen(patches[i].Point);
@@ -81,16 +123,36 @@ namespace Cookin.Simulation
                 {
                     case Spot.Pot:
                         bool under = Pot.Contents != Contents.Nothing && point.Y - Pot.Floor.Y < potLevel;
-                        touching[i] = under ? liquid : Pot.Contents == Contents.Water ? steam : new Exposure(0.5 * (room + Pot.Temperature), airTransfer, roomVapour, convection);
+                        touching[i] = under ? liquid : overPot;
                         break;
                     case Spot.Pan:
                         touching[i] = OnPan(point.Y - Pan.Floor.Y, place.Turn(patches[i].Normal).Y, steamFlux);
+                        break;
+                    case Spot.Oven:
+                        bool onTray = place.Turn(patches[i].Normal).Y < -0.2 && point.Y - Oven.Shelf.Y < StillAir;
+                        touching[i] = onTray ? OnTray(point.Y - Oven.Shelf.Y, ovenAir) : ovenAir;
+                        break;
+                    case Spot.AirFryer:
+                        touching[i] = fryerAir;
+                        break;
+                    case Spot.Steamer:
+                        touching[i] = inSteam;
                         break;
                     default:
                         touching[i] = air;
                         break;
                 }
             }
+        }
+
+        static Exposure InBox(HotBox box, double width, double above) => Exposure.Air(box.AirAt(above), box.AirTransfer(width), box.Vapour, box.WallsAt(above));
+
+        /// <summary>The oven's air and walls heat the thin tray from below, and the tray heats the food.</summary>
+        Exposure OnTray(double gap, Exposure air)
+        {
+            double kelvin = air.Walls + 273.15, shining = 4.0 * air.Emissivity * 5.670e-8 * kelvin * kelvin * kelvin;
+            double still = Math.Max(gap - ContactGap, 0.0) / KitchenData.AirConductivity.Value;
+            return new Exposure(air.Temperature, 1.0 / (1.0 / (air.Convection + shining) + 1.0 / KitchenData.DryContactTransfer.Value + still));
         }
 
         Exposure PotLiquid(double steamFlux)
@@ -102,7 +164,7 @@ namespace Cookin.Simulation
 
         static double OilTransfer(double steamFlux)
         {
-            double calm = KitchenData.CalmOilTransfer.Value, share = Math.Min(steamFlux / KitchenData.FullBubbling.Value, 1.0);
+            double calm = KitchenData.CalmOilTransfer.Value, share = Math.Clamp(steamFlux / KitchenData.FullBubbling.Value, 0.0, 1.0);
             return calm + share * (KitchenData.BubblingOilTransfer.Value - calm);
         }
 
@@ -123,7 +185,8 @@ namespace Cookin.Simulation
             if (gap < oilDepth) return Exposure.Oil(Pan.Temperature, OilTransfer(steamFlux));
             // The air just above a pan is warmer than the room, fading with height.
             double warmth = 0.35 * Math.Exp(-gap / 0.02);
-            return new Exposure(room + warmth * (Pan.Temperature - room), airTransfer, roomVapour, convection);
+            double beside = room + warmth * (Pan.Temperature - room);
+            return Exposure.Air(beside, convection, RoomVapour, beside);
         }
     }
 }

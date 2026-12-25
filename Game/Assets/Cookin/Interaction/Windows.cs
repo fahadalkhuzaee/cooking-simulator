@@ -13,13 +13,15 @@ namespace Cookin.Interaction
     {
         const string Help =
             "LOOKING\n" +
-            "Right mouse button turns the view, middle button slides it, the wheel zooms. V jumps between board and stove, F looks at the picked piece.\n\n" +
+            "Right mouse button turns the view, middle button slides it, the wheel zooms. V jumps between board, stove and oven, F looks at the picked piece.\n\n" +
             "CUTTING\n" +
             "1 hand, 2 knife, 3 scoop, 4 peeler, 5 thermometer. The knife cuts along your line of sight; hold Shift to cut straight down. Everything you take off lands in the tray, so nothing is ever lost.\n\n" +
             "PICKING\n" +
             "Click a piece with the hand. Ctrl + click adds more. A double click, or Ctrl + A, picks every piece in the same place. W A S D Q E turn food, R turns it over, Shift + R gives a quarter turn, Space holds it in the air or lets it go, Delete sends it to the tray, C copies it.\n\n" +
             "COOKING\n" +
             "Switch on the pot or the pan and choose a temperature. Water stops at 100 °C however high you set it. Put food in with the buttons or drop it in by hand. Cold food cools the pot, just as in a real kitchen.\n\n" +
+            "OVEN, AIR FRYER, STEAMER\n" +
+            "They stand to the right of the stove. Let them heat up first. Hot air comes from the top of the air fryer, so a full basket browns on top and stays pale below unless you turn the food. In the steamer, steam turns to water on cold food, which heats it fast and keeps it from drying." +
             "TIME\n" +
             "P pauses. [ and ] slow down and speed up. The timer pauses the clock and rings.\n\n" +
             "SEEING\n" +

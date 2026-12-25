@@ -27,6 +27,8 @@ namespace Cookin.Simulation
             /// <summary>Dry matter in each cubic metre of raw food.</summary>
             public double DryDensity;
             public double SoftestFirmness;
+            /// <summary>Rate at which vapour crosses air for each W/m2K of heat transfer, and what gets through skin in the same units.</summary>
+            public double VapourPerHeat, SkinLeak;
             /// <summary>Share of raw food's volume that is water, and the share of that water at which food stops shrinking.</summary>
             public double WaterVolume, StiffAt;
             /// <summary>Zero for test materials that only conduct heat.</summary>
@@ -105,6 +107,8 @@ namespace Cookin.Simulation
                 RawMoisture = water / dry,
                 WaterVolume = water * kind.Density.Value / Water.CoolDensity.Value,
                 DryHeat = RawPotato.DryHeat.Value,
+                VapourPerHeat = Water.VapourPerHeat,
+                SkinLeak = CookingData.SkinLeak.Value * Water.NormalPressure,
                 Cooks = 1
             });
         }

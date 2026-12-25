@@ -37,6 +37,8 @@ namespace Cookin.Simulation
                 "Cut a 40 mm cube and a 20 mm cube.", Cube(40), Cube(20)),
             new Experiment("A handful of chips", "Eight equal chips for the pan or the oil.",
                 "Cut 8 chips of 10 × 10 × 80 mm.", Enumerable.Repeat(Fry, 8).ToArray()),
+            new Experiment("Boil, steam, bake, air-fry", "Four equal chips, one for each way. Which dries, which browns, which gains weight?",
+                "Cut 4 chips of 10 × 10 × 80 mm.", Fry, Fry, Fry, Fry),
             new Experiment("Thin and thick slices", "3, 6, 12 and 20 mm. Which gets a crust and still a soft middle?",
                 "Cut slices of 3, 6, 12 and 20 mm.", Slice(3), Slice(6), Slice(12), Slice(20)),
             new Experiment("Three kinds of potato", "Equal 30 mm cubes of waxy, all-round and floury potato.",

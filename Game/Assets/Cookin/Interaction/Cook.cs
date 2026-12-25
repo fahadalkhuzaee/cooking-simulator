@@ -121,7 +121,7 @@ namespace Cookin.Interaction
             if (keys.digit4Key.wasPressedThisFrame) Take(Tool.Peeler);
             if (keys.digit5Key.wasPressedThisFrame) Take(Tool.Thermometer);
             if (keys.escapeKey.wasPressedThisFrame) hud.OpenMenu();
-            if (keys.vKey.wasPressedThisFrame) view.GoTo(!view.AtStove);
+            if (keys.vKey.wasPressedThisFrame) view.GoTo(view.Next);
             if (keys.tKey.wasPressedThisFrame) viewer.Show(viewer.View == FoodView.Temperature ? FoodView.Food : FoodView.Temperature);
             if (keys.xKey.wasPressedThisFrame) viewer.Open(!viewer.IsOpen);
             if (keys.gKey.wasPressedThisFrame) hud.ToggleCompare();
@@ -220,12 +220,10 @@ namespace Cookin.Interaction
             if (chosen.Count == 0 || worktop.Busy) return;
             LetGo();
             worktop.Send(chosen, to);
-            if (to == Place.Pot || to == Place.Pan)
-            {
-                Vessel vessel = cookery.VesselAt(to == Place.Pan ? Spot.Pan : Spot.Pot);
-                if (!vessel.IsOn && vessel.Temperature < 40.0) hud.Say($"In the {to.ToString().ToLowerInvariant()}. It is still off and cold.");
-            }
-            if (to != Place.Tray) view.GoTo(to == Place.Pot || to == Place.Pan);
+            IHeater heater = cookery.Kitchen.HeaterAt(Worktop.SpotFor(to));
+            if (heater != null && !heater.IsOn && heater.Temperature < 40.0) hud.Say($"In the {heater.Name.ToLowerInvariant()}. It is still off and cold.");
+            if (to == Place.Tray) return;
+            view.GoTo(heater == null ? Station.Board : to == Place.Pot || to == Place.Pan ? Station.Stove : Station.Oven);
         }
 
         public void TurnOver(bool quarter)

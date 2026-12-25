@@ -13,7 +13,31 @@ namespace Cookin.Simulation
         public static PhysicalValue RoomHumidity => new PhysicalValue(0.50, "share of saturated", Assumed, "kitchen air", DataStatus.Estimated);
         /// <summary>By moving air alone. This part also carries water vapour away.</summary>
         public static PhysicalValue AirConvection => new PhysicalValue(8.0, "W/(m2 K)", "Fits Hoke 2008, Czech J Food Sci 26:199-210, less radiation", "still air, a few cm of food", DataStatus.Estimated);
-        public static PhysicalValue AirRadiation => new PhysicalValue(6.0, "W/(m2 K)", "Worked out for an emissivity of 0.95", "surface at 20 to 60 C", DataStatus.Estimated);
+        /// <summary>Share of radiated heat that food takes in, and gives off.</summary>
+        public static PhysicalValue FoodEmissivity => new PhysicalValue(0.95, "share", "Usual textbook value for moist food, not opened", "potato", DataStatus.Estimated);
+
+        /// <summary>Speed of the air past the food in a home oven with its fan on.</summary>
+        public static PhysicalValue OvenAirSpeed => new PhysicalValue(1.0, "m/s", "Chosen to give about 16 W/m2K, a fan-oven value seen only in a search result", "home oven", DataStatus.Estimated);
+        public static PhysicalValue FryerAirSpeed => new PhysicalValue(2.85, "m/s", "Coria-Hernandez 2023, doi 10.1002/fsn3.3617", "home air fryer; Li 2025, doi 10.1016/j.foodchem.2025.143664, tested 1.8 to 5.0", DataStatus.Literature);
+        /// <summary>Hot air that gets to the food each second. Food can take no more heat than this air brings.</summary>
+        public static PhysicalValue OvenAirFlow => new PhysicalValue(0.030, "m3/s", Assumed, "home oven fan; so large that it hardly matters", DataStatus.Estimated);
+        public static PhysicalValue FryerAirFlow => new PhysicalValue(0.0025, "m3/s", "Fitted to Dong 2022, doi 10.3389/fnut.2022.889901, Table 1", "300 g of fries, 180 to 200 C", DataStatus.Estimated);
+
+        /// <summary>
+        /// Heat transfer from air blowing past a piece, in W/m2K. Small pieces take heat faster than large ones.
+        /// Whitaker's formula for flow across a cylinder, as printed in Somashekar 2020, Lund University (record 9027397).
+        /// </summary>
+        /// <param name="width">How thick the piece is to the air, in metres.</param>
+        /// <param name="celsius">Between the temperature of the air and the food.</param>
+        public static double MovingAirTransfer(double speed, double width, double celsius)
+        {
+            double kelvin = (celsius + 273.15) / 273.15;
+            double conductivity = 0.0241 * Math.Pow(kelvin, 0.81), thickness = 1.33e-5 * Math.Pow(kelvin, 1.77);
+            double flow = speed * width / thickness;
+            double moving = (0.4 * Math.Sqrt(flow) + 0.06 * Math.Pow(flow, 2.0 / 3.0)) * Math.Pow(0.71, 0.4) * conductivity / width;
+            return Math.Max(moving, AirConvection.Value);
+        }
+
 
         public static PhysicalValue BoilingWaterTransfer => new PhysicalValue(3000.0, "W/(m2 K)", Lund, "full boil; the measurement gives at least this", DataStatus.Literature);
         static readonly double[] WaterAt = { 60.0, 85.0, 90.0, 97.0, 99.0 }, WaterTransfer = { 350.0, 450.0, 625.0, 2000.0, 2500.0 };
@@ -50,6 +74,21 @@ namespace Cookin.Simulation
         public static PhysicalValue PotHeat => new PhysicalValue(900.0, "J/K", Assumed, "1.1 kg heat-proof glass pot", DataStatus.Estimated);
         public static PhysicalValue PanHeat => new PhysicalValue(700.0, "J/K", Assumed, "1.4 kg steel pan", DataStatus.Estimated);
         public static PhysicalValue PotLoss => new PhysicalValue(2.5, "W/K", Assumed, "pot walls and liquid surface to the room", DataStatus.Estimated);
+        /// <summary>Most of the space above boiling water under a lid that is steam. The rest is air.</summary>
+        public static PhysicalValue SteamUnderLid => new PhysicalValue(0.95, "share", Assumed, "steamer at a steady boil", DataStatus.Estimated);
+
+        /// <summary>Steam that leaks out past the lid and is replaced by room air. At a boil far more steam rises than this.</summary>
+        public static PhysicalValue SteamerVenting => new PhysicalValue(0.0002, "m3/s", Assumed, "loose lid", DataStatus.Estimated);
+
+        public static PhysicalValue OvenPower => new PhysicalValue(2500.0, "W", Assumed, "home electric oven", DataStatus.Estimated);
+        public static PhysicalValue OvenHeat => new PhysicalValue(7000.0, "J/K", Assumed, "inner walls, tray and racks; heats to 200 C in about 10 minutes", DataStatus.Estimated);
+        public static PhysicalValue OvenLoss => new PhysicalValue(3.5, "W/K", Assumed, "home electric oven", DataStatus.Estimated);
+        /// <summary>Air that leaks out and is replaced by room air. It carries the steam away.</summary>
+        public static PhysicalValue OvenVenting => new PhysicalValue(0.002, "m3/s", Assumed, "home oven with its door shut", DataStatus.Estimated);
+        public static PhysicalValue FryerPower => new PhysicalValue(1500.0, "W", Assumed, "home air fryer", DataStatus.Estimated);
+        public static PhysicalValue FryerHeat => new PhysicalValue(1300.0, "J/K", "Worked out from 3 minutes of preheating to 200 C, Coria-Hernandez 2023", "home air fryer", DataStatus.Estimated);
+        public static PhysicalValue FryerLoss => new PhysicalValue(2.0, "W/K", Assumed, "home air fryer", DataStatus.Estimated);
+        public static PhysicalValue FryerVenting => new PhysicalValue(0.005, "m3/s", Assumed, "home air fryer", DataStatus.Estimated);
         public static PhysicalValue PanLoss => new PhysicalValue(1.6, "W/K", Assumed, "open pan to the room", DataStatus.Estimated);
     }
 }

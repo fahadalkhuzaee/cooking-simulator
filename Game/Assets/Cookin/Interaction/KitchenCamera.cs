@@ -3,6 +3,13 @@ using UnityEngine;
 
 namespace Cookin.Interaction
 {
+    public enum Station
+    {
+        Board,
+        Stove,
+        Oven
+    }
+
     /// <summary>Circles, slides and zooms around a point on the worktop.</summary>
     public sealed class KitchenCamera : MonoBehaviour
     {
@@ -13,20 +20,23 @@ namespace Cookin.Interaction
         [SerializeField] float turn;
         [SerializeField] float tilt = 42f;
         [SerializeField] float distance = 6.4f;
-        [SerializeField] Vector3 board, stove;
+        [SerializeField] Vector3 board, stove, oven;
         /// <summary>Seen at the start: the whole kitchen.</summary>
         [SerializeField] float wholeKitchen = 11f;
 
         Vector3 glideFrom, glideTo;
         float distanceFrom, distanceTo, glided = 1f;
 
-        /// <summary>True when the view was last sent to the stove.</summary>
-        public bool AtStove { get; private set; }
+        /// <summary>Where the view was last sent.</summary>
+        public Station At { get; private set; }
+        public Station Next => (Station)(((int)At + 1) % 3);
 
-        public void GoTo(bool toStove)
+        public void GoTo(Station station)
         {
-            AtStove = toStove;
-            Glide(toStove ? stove : board, toStove ? 6.0f : 6.4f);
+            At = station;
+            if (station == Station.Oven) Glide(oven, 10.5f);
+            else if (station == Station.Stove) Glide(stove, 6.0f);
+            else Glide(board, 6.4f);
         }
 
         void Awake()
@@ -71,7 +81,7 @@ namespace Cookin.Interaction
             float perPixel = distance * 0.7f / Screen.height;
             Vector3 forward = Quaternion.Euler(0f, turn, 0f) * Vector3.forward;
             focus -= (transform.right * pixels.x + forward * pixels.y) * perPixel;
-            focus.x = Mathf.Clamp(focus.x, -5f, 5f);
+            focus.x = Mathf.Clamp(focus.x, -5f, 17f);
             focus.z = Mathf.Clamp(focus.z, -4f, 7f);
         }
 

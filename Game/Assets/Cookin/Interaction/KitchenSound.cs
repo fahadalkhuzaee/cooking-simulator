@@ -18,12 +18,12 @@ namespace Cookin.Interaction
         [SerializeField] StoveView pot, pan;
 
         // Written by the game, read by the audio thread. Single floats are always read whole.
-        volatile float sizzle, boil, volume;
+        volatile float sizzle, boil, fan, volume;
         volatile int knocks, cuts, bells;
         volatile float knockStrength;
 
         float rate = 48000f;
-        float sizzleNow, boilNow, crackle, low1, low2, high, bubble, bubbleTone, bubblePhase, knockLevel, knockPhase, cutLevel, bellLevel;
+        float sizzleNow, boilNow, fanNow, crackle, low1, low2, high, bubble, bubbleTone, bubblePhase, knockLevel, knockPhase, cutLevel, bellLevel;
         double bellTime;
         int knocksHeard, cutsHeard, bellsHeard;
         uint noise = 2463534242;
@@ -64,7 +64,9 @@ namespace Cookin.Interaction
             // 0.05 g of steam a second is a lively pan. Loudness follows the square root, as hearing does.
             double food = pan.FoodSteam + (cookery.Kitchen.Pot.Contents == Contents.Oil ? pot.FoodSteam : 0.0);
             sizzle = Mathf.Clamp01(Mathf.Sqrt((float)(food * 1000.0 / 0.05)) * 0.5f);
-            boil = cookery.Speed > 0 ? cookery.Churn : 0f;
+            Kitchen kitchen = cookery.Kitchen;
+            boil = cookery.Speed > 0 ? Mathf.Max(cookery.Churn, 0.6f * Cookery.ChurnOf(kitchen.Steamer.Water)) : 0f;
+            fan = cookery.Speed == 0 ? 0f : kitchen.AirFryer.IsOn ? 1f : kitchen.Oven.IsOn && kitchen.Oven.FanOn ? 0.4f : 0f;
             foreach (KitchenPiece piece in worktop.Pieces)
             {
                 if (piece.Knock > 0.15f)
@@ -93,6 +95,7 @@ namespace Cookin.Interaction
             {
                 sizzleNow += (sizzle - sizzleNow) * 0.0002f;
                 boilNow += (boil - boilNow) * 0.0002f;
+                fanNow += (fan - fanNow) * 0.0001f;
                 float white = Noise();
                 high += (white - high) * 0.35f;
                 float hiss = white - high;
@@ -111,6 +114,7 @@ namespace Cookin.Interaction
                 bubbleTone *= 1.00004f;
                 bubblePhase += bubbleTone / rate;
                 if (bubblePhase > 1f) bubblePhase -= 1f;
+                sound += 0.5f * fanNow * low2;
                 sound += boilNow * (1.1f * low2 + 0.10f * bubble * Mathf.Sin(2f * Mathf.PI * bubblePhase));
 
                 knockLevel *= 0.9985f;

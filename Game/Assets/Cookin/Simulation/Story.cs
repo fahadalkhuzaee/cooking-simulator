@@ -175,6 +175,9 @@ namespace Cookin.Simulation
 
         static string Way(Step step)
         {
+            if (step.Spot == Spot.Oven) return "oven-baked";
+            if (step.Spot == Spot.AirFryer) return "air-fried";
+            if (step.Spot == Spot.Steamer) return "steamed";
             if (step.Spot == Spot.Pan) return step.Contents == Contents.Oil ? "pan-fried" : "dry-pan roasted";
             if (step.Contents == Contents.Oil) return "deep-fried";
             return step.Medium >= 97.0 ? "boiled" : "poached";
@@ -203,7 +206,10 @@ namespace Cookin.Simulation
             double before = pieces.Sum(s => s.Pieces[0].Mass), after = pieces.Sum(s => s.After.Mass);
             double minutes = pieces.Average(s => s.End - s.Start), medium = pieces.Average(s => s.Medium);
             string where;
-            if (first.Spot == Spot.Pan) where = first.Contents == Contents.Oil ? "in an oiled pan" : "in a dry pan";
+            if (first.Spot == Spot.Oven) where = "in the oven";
+            else if (first.Spot == Spot.AirFryer) where = "in the air fryer";
+            else if (first.Spot == Spot.Steamer) where = "in the steamer";
+            else if (first.Spot == Spot.Pan) where = first.Contents == Contents.Oil ? "in an oiled pan" : "in a dry pan";
             else where = first.Contents == Contents.Oil ? "in deep oil" : "in water";
             string start = first.MediumAtStart < medium - 15.0 ? $"starting at {first.MediumAtStart:F0} °C and averaging {medium:F0} °C" : $"at {medium:F0} °C";
             string text = $"Cook {Count(pieces.Count, "piece")} ({Grams(before)}) {where} {start} for {Duration(minutes)}.";

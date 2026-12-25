@@ -377,14 +377,12 @@ namespace Cookin.Tests
 
         static Result Surface(double oil)
         {
-            double flux = 0.0, surface = 0.0;
+            double surface = 0.0;
             var text = new List<string>();
-            Cook(Shapes.Block(1, Potato(0.79, 1080.0), 0.040, 0.0085, 0.0085), 540.0, (t, f) => Oil(oil)(t, flux = f), (t, grid) =>
+            Cook(Shapes.Block(1, Potato(0.79, 1080.0), 0.040, 0.0085, 0.0085), 540.0, Oil(oil), (t, grid) =>
             {
                 if (t % 180 != 0) return false;
-                var all = new Exposure[grid.Patches.Count];
-                for (int i = 0; i < all.Length; i++) all[i] = Oil(oil)(t, flux);
-                surface = grid.SurfaceTemperature(all);
+                surface = grid.SurfaceTemperature();
                 text.Add($"{t / 60:F0} min {F(surface, "F0")} C");
                 return false;
             });
@@ -414,8 +412,8 @@ namespace Cookin.Tests
         static Result Drying()
         {
             (double minutes, double grams)[] published = { (0, 14.47), (60, 11.14), (120, 8.67), (240, 6.38) };
-            double vapour = 0.08 * Water.SaturatedVapour(51.0);
-            return Drier(Shapes.Block(1, PotatoKind.AllRound, 0.040, 0.010, 0.030), (_, __) => new Exposure(51.0, 26.0, vapour, 20.0), 60.0,
+            double vapour = 0.08 * Water.SteamPressure(51.0);
+            return Drier(Shapes.Block(1, PotatoKind.AllRound, 0.040, 0.010, 0.030), (_, __) => Exposure.Measured(51.0, 26.0, vapour, 20.0), 60.0,
                 published.Select(p => (p.minutes, (p.grams - 2.70) / (14.47 - 2.70))).ToArray(), "min", 5.0);
         }
 
@@ -427,9 +425,8 @@ namespace Cookin.Tests
         static CookingGrid Cool(CookingGrid hot, double minutes, double room = 20.0)
         {
             var air = new Exposure[hot.Patches.Count];
-            double moving = KitchenData.AirConvection.Value;
             for (int i = 0; i < air.Length; i++)
-                air[i] = new Exposure(room, moving + KitchenData.AirRadiation.Value, KitchenData.RoomHumidity.Value * Water.SaturatedVapour(room), moving);
+                air[i] = Exposure.Air(room, KitchenData.AirConvection.Value, KitchenData.RoomHumidity.Value * Water.SteamPressure(room), room);
             for (int i = 0; i < minutes * 30.0; i++) hot.Advance(2.0, air);
             return hot;
         }

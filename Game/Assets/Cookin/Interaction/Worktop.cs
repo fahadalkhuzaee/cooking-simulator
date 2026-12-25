@@ -15,7 +15,10 @@ namespace Cookin.Interaction
         Pot,
         Pan,
         Scale,
-        Tray
+        Tray,
+        Oven,
+        AirFryer,
+        Steamer
     }
 
     /// <summary>Owns every piece in the kitchen and every change to them, so each change can be undone.</summary>
@@ -24,7 +27,7 @@ namespace Cookin.Interaction
         const int UndoLimit = 100;
         const float KnifeGap = 0.7f * SceneScale.UnitsPerMillimetre;
         const float LostBelow = -150f * SceneScale.UnitsPerMillimetre;
-        const string SaveMark = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
+        const string SaveMark = "Cookin kitchen 4", MarkBeforeOven = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
 
         [SerializeField] Cookery cookery;
         [SerializeField] Material skin;
@@ -370,6 +373,20 @@ namespace Cookin.Interaction
                     writer.Write(vessel.Target);
                     writer.Write(vessel.IsOn);
                 }
+                foreach (HotBox box in new[] { cookery.Kitchen.Oven, cookery.Kitchen.AirFryer })
+                {
+                    writer.Write(box.Temperature);
+                    writer.Write(box.Vapour);
+                    writer.Write(box.Target);
+                    writer.Write(box.IsOn);
+                    writer.Write(box.FanOn);
+                }
+                Steamer steamer = cookery.Kitchen.Steamer;
+                writer.Write(steamer.Water.LiquidMass);
+                writer.Write(steamer.Temperature);
+                writer.Write(steamer.Target);
+                writer.Write(steamer.IsOn);
+                writer.Write(steamer.Vapour);
                 cookery.StorySoFar().Write(writer);
                 writer.Write(pieces.Count);
                 foreach (KitchenPiece piece in pieces)
@@ -409,8 +426,8 @@ namespace Cookin.Interaction
                     using (var reader = new BinaryReader(File.OpenRead(path)))
                     {
                         string mark = reader.ReadString();
-                        if (mark != SaveMark && mark != MarkBeforeOil) return;
-                        bool withOil = mark == SaveMark;
+                        if (mark != SaveMark && mark != MarkBeforeOven && mark != MarkBeforeOil) return;
+                        bool withOil = mark != MarkBeforeOil;
                         id = reader.ReadInt32();
                         putIn = reader.ReadDouble();
                         clock = reader.ReadDouble();
@@ -420,6 +437,19 @@ namespace Cookin.Interaction
                             double liquid = reader.ReadDouble(), temperature = reader.ReadDouble(), target = reader.ReadDouble();
                             bool on = reader.ReadBoolean();
                             restoreStove += () => vessel.Restore(contents, liquid, temperature, target, on);
+                        }
+                        if (mark == SaveMark)
+                        {
+                            foreach (HotBox box in new[] { cookery.Kitchen.Oven, cookery.Kitchen.AirFryer })
+                            {
+                                double temperature = reader.ReadDouble(), vapour = reader.ReadDouble(), target = reader.ReadDouble();
+                                bool on = reader.ReadBoolean(), fan = reader.ReadBoolean();
+                                restoreStove += () => box.Restore(temperature, vapour, target, on, fan);
+                            }
+                            double water = reader.ReadDouble(), hot = reader.ReadDouble(), chosen = reader.ReadDouble();
+                            bool lit = reader.ReadBoolean();
+                            double steam = reader.ReadDouble();
+                            restoreStove += () => cookery.Kitchen.Steamer.Restore(water, hot, chosen, lit, steam);
                         }
                         story = Story.Read(reader, withOil);
                         for (int left = reader.ReadInt32(); left > 0; left--)
@@ -545,7 +575,7 @@ namespace Cookin.Interaction
             {
                 Vector2 half = new Vector2(piece.Bounds.extents.x, piece.Bounds.extents.z);
                 (Vector3 centre, Vector2 reach) = Room(to);
-                bool round = to == Place.Pot || to == Place.Pan;
+                bool round = to == Place.Pot || to == Place.Pan || to == Place.Steamer;
                 reach = round ? Vector2.one * Mathf.Max(0f, reach.x - half.magnitude) : Vector2.Max(reach - half, Vector2.zero);
 
                 piece.Hold(true);
@@ -571,13 +601,27 @@ namespace Cookin.Interaction
 
         (Vector3 centre, Vector2 reach) Room(Place place)
         {
+            Spot spot = SpotFor(place);
+            if (spot != Spot.Air) return (cookery.FloorOf(spot), cookery.ReachOf(spot));
             switch (place)
             {
-                case Place.Pot: return (cookery.FloorOf(Spot.Pot), Vector2.one * cookery.RadiusOf(Spot.Pot));
-                case Place.Pan: return (cookery.FloorOf(Spot.Pan), Vector2.one * cookery.RadiusOf(Spot.Pan));
                 case Place.Scale: return (scaleCentre, scaleReach);
                 case Place.Tray: return (trayCentre, 0.5f * trayReach);
                 default: return (new Vector3(startPosition.x, 0f, startPosition.z), boardReach);
+            }
+        }
+
+        /// <summary>What heats food at this place, or Air where nothing does.</summary>
+        public static Spot SpotFor(Place place)
+        {
+            switch (place)
+            {
+                case Place.Pot: return Spot.Pot;
+                case Place.Pan: return Spot.Pan;
+                case Place.Oven: return Spot.Oven;
+                case Place.AirFryer: return Spot.AirFryer;
+                case Place.Steamer: return Spot.Steamer;
+                default: return Spot.Air;
             }
         }
 
@@ -585,7 +629,8 @@ namespace Cookin.Interaction
         public Place PlaceOf(KitchenPiece piece)
         {
             Spot spot = cookery.SpotOf(piece);
-            if (spot != Spot.Air) return spot == Spot.Pot ? Place.Pot : Place.Pan;
+            foreach (Place place in new[] { Place.Pot, Place.Pan, Place.Oven, Place.AirFryer, Place.Steamer })
+                if (spot == SpotFor(place)) return place;
             if (IsInTray(piece)) return Place.Tray;
             Vector3 from = piece.CentreOfMass - scaleCentre;
             return Mathf.Abs(from.x) < scaleReach.x && Mathf.Abs(from.z) < scaleReach.y ? Place.Scale : Place.Board;

@@ -7,7 +7,8 @@ namespace Cookin.Tests
 {
     public class KitchenTests
     {
-        static Kitchen NewKitchen() => new Kitchen(new Double3(0, 0, 0), 0.10, 0.11, 0.0022, new Double3(0.3, 0, 0), 0.13, 0.04, 0.00005);
+        static Kitchen NewKitchen() => new Kitchen(new Double3(0, 0, 0), 0.10, 0.11, 0.0022, new Double3(0.3, 0, 0), 0.13, 0.04, 0.00005,
+            new Double3(1, 0, 0), new Double3(2, 0, 0), new Double3(3, 0, 0));
 
         [Test]
         public void CubeFryAndFlowerWeighTheSame()
@@ -72,7 +73,7 @@ namespace Cookin.Tests
             var touching = new Exposure[grid.Patches.Count];
 
             // The cube's own middle is 3 mm up, so its underside sits on the pan's floor here.
-            kitchen.Expose(grid.Patches, new Placement(new Double3(0.3, 0.0072, 0), 0, 0, 0, 1), 0.0, 0.0, touching);
+            kitchen.Expose(grid.Patches, new Placement(new Double3(0.3, 0.0072, 0), 0, 0, 0, 1), 0.0, 0.0, grid.Width, 0.5, touching);
             for (int i = 0; i < touching.Length; i++)
             {
                 double facing = grid.Patches[i].Normal.Y;
@@ -80,10 +81,10 @@ namespace Cookin.Tests
                 if (facing > 0.9) Assert.That(touching[i].Temperature, Is.LessThan(100.0));
             }
 
-            kitchen.Expose(grid.Patches, new Placement(new Double3(0, 0.03, 0), 0, 0, 0, 1), 0.0, kitchen.Pot.Level(), touching);
+            kitchen.Expose(grid.Patches, new Placement(new Double3(0, 0.03, 0), 0, 0, 0, 1), 0.0, kitchen.Pot.Level(), grid.Width, 0.5, touching);
             Assert.That(touching.All(t => t.Temperature == 100.0 && t.Vapour < 0.0));
 
-            kitchen.Expose(grid.Patches, new Placement(new Double3(-0.5, 0.03, 0), 0, 0, 0, 1), 0.0, 0.0, touching);
+            kitchen.Expose(grid.Patches, new Placement(new Double3(-0.5, 0.03, 0), 0, 0, 0, 1), 0.0, 0.0, grid.Width, 0.5, touching);
             Assert.That(touching.All(t => t.Temperature == 20.0 && t.Vapour > 0.0));
         }
 
