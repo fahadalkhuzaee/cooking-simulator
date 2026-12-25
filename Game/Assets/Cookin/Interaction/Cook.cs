@@ -79,6 +79,7 @@ namespace Cookin.Interaction
             {
                 if (keys.escapeKey.wasPressedThisFrame) hud.CloseWindow();
                 viewer.PointAt(null, default, default);
+                scoopPreview.gameObject.SetActive(false);
                 return;
             }
             Vector2 pointer = mouse.position.ReadValue();

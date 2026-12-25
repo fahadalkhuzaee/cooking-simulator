@@ -20,9 +20,9 @@ namespace Cookin.Rendering.Editor
             PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.initialMemorySize = 256;
-            // Speed matters more than download size here. Needs Chrome or Edge 91, Firefox 89 or Safari 16.4, or newer.
+            // Speed matters more than download size here. The slower "LTO" build was tried and gained nothing. Needs Chrome or Edge 91, Firefox 89 or Safari 16.4, or newer.
             PlayerSettings.WebGL.wasm2023 = true;
-            EditorUserBuildSettings.SetPlatformSettings("WebGL", "CodeOptimization", "RuntimeSpeedLTO");
+            EditorUserBuildSettings.SetPlatformSettings("WebGL", "CodeOptimization", "RuntimeSpeed");
             return Build(WebPage, BuildTarget.WebGL);
         }
 
