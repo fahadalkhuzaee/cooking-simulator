@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace Cookin.Simulation
+{
+    /// <summary>One piece as it was at some moment. Sizes in metres, mass in kg.</summary>
+    public struct PieceNote
+    {
+        public int Id;
+        public double Mass, Length, Width, Thickness;
+    }
+
+    public enum StepKind
+    {
+        Start,
+        Peel,
+        Scoop,
+        Cut,
+        Heat
+    }
+
+    /// <summary>One thing the cook did.</summary>
+    public sealed class Step
+    {
+        public int Number;
+        public StepKind Kind;
+        /// <summary>Seconds on the kitchen clock. End matters only for heating.</summary>
+        public double Start, End;
+        public string Text;
+        /// <summary>What came off, in kg.</summary>
+        public double Removed;
+        /// <summary>After cutting: the pieces there now. When heating: the one piece, as it went in.</summary>
+        public PieceNote[] Pieces = Array.Empty<PieceNote>();
+        public Spot Spot;
+        public Contents Contents;
+        /// <summary>Temperature of the pot or pan as the piece went in, and on average, in C.</summary>
+        public double MediumAtStart, Medium;
+        /// <summary>The piece as it came out.</summary>
+        public PieceReading After;
+
+        public Step Copy() => (Step)MemberwiseClone();
+    }
+
+    /// <summary>Everything the cook did, in order, and the recipe that repeats it.</summary>
+    public sealed class Story
+    {
+        const double SameTime = 45.0;
+
+        readonly List<Step> steps = new List<Step>();
+        int next = 1;
+
+        public IReadOnlyList<Step> Steps => steps;
+
+        /// <returns>A number that can take the step back.</returns>
+        public int Add(Step step)
+        {
+            step.Number = next++;
+            steps.Add(step);
+            return step.Number;
+        }
+
+        public Story Copy()
+        {
+            var copy = new Story { next = next };
+            copy.steps.AddRange(steps);
+            return copy;
+        }
+
+        /// <summary>Forgets a step, and any heating of the pieces it made.</summary>
+        public void TakeBack(int number, ICollection<int> madePieces)
+        {
+            steps.RemoveAll(s => s.Number == number || s.Number > number && s.Kind == StepKind.Heat && madePieces.Contains(s.Pieces[0].Id));
+        }
+
+        public void Write(BinaryWriter w)
+        {
+            w.Write(next);
+            w.Write(steps.Count);
+            foreach (Step step in steps)
+            {
+                w.Write(step.Number);
+                w.Write((byte)step.Kind);
+                w.Write(step.Start);
+                w.Write(step.End);
+                w.Write(step.Text ?? "");
+                w.Write(step.Removed);
+                w.Write(step.Pieces.Length);
+                foreach (PieceNote piece in step.Pieces)
+                {
+                    w.Write(piece.Id);
+                    foreach (double value in new[] { piece.Mass, piece.Length, piece.Width, piece.Thickness }) w.Write(value);
+                }
+                w.Write((byte)step.Spot);
+                w.Write((byte)step.Contents);
+                w.Write(step.MediumAtStart);
+                w.Write(step.Medium);
+                PieceReading a = step.After;
+                foreach (double value in new[] { a.Mass, a.RawMass, a.Mean, a.Coldest, a.Hottest, a.Starch, a.Firmness, a.Firmest, a.Browning }) w.Write(value);
+            }
+        }
+
+        public static Story Read(BinaryReader r)
+        {
+            var story = new Story { next = r.ReadInt32() };
+            for (int left = r.ReadInt32(); left > 0; left--)
+            {
+                var step = new Step { Number = r.ReadInt32(), Kind = (StepKind)r.ReadByte(), Start = r.ReadDouble(), End = r.ReadDouble(), Text = r.ReadString(), Removed = r.ReadDouble() };
+                step.Pieces = new PieceNote[r.ReadInt32()];
+                for (int i = 0; i < step.Pieces.Length; i++)
+                    step.Pieces[i] = new PieceNote { Id = r.ReadInt32(), Mass = r.ReadDouble(), Length = r.ReadDouble(), Width = r.ReadDouble(), Thickness = r.ReadDouble() };
+                step.Spot = (Spot)r.ReadByte();
+                step.Contents = (Contents)r.ReadByte();
+                step.MediumAtStart = r.ReadDouble();
+                step.Medium = r.ReadDouble();
+                step.After = new PieceReading(r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), default,
+                    r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble());
+                story.steps.Add(step);
+            }
+            return story;
+        }
+
+        /// <summary>The recipe in plain words. Empty when nothing has been done yet.</summary>
+        public string Recipe()
+        {
+            var lines = new List<string>();
+            List<Step> ordered = steps.OrderBy(s => s.Start).ToList();
+            for (int i = 0; i < ordered.Count;)
+            {
+                Step step = ordered[i];
+                if (step.Kind == StepKind.Start)
+                {
+                    lines.Add(step.Text);
+                    i++;
+                    continue;
+                }
+                // Several strokes in a row are one instruction.
+                int end = i + 1;
+                while (end < ordered.Count && ordered[end].Kind == step.Kind && (step.Kind != StepKind.Heat || Alike(step, ordered[end]))) end++;
+                List<Step> together = ordered.GetRange(i, end - i);
+                lines.Add(step.Kind == StepKind.Heat ? Heating(together) : Handwork(together));
+                i = end;
+            }
+
+            if (lines.Count == 0) return "";
+            var text = new StringBuilder();
+            text.AppendLine(Title()).AppendLine();
+            for (int i = 0; i < lines.Count; i++) text.AppendLine($"{i + 1}. {lines[i]}");
+            string result = Result();
+            if (result != null) text.AppendLine().AppendLine(result);
+            return text.ToString();
+        }
+
+        static bool Alike(Step a, Step b) =>
+            a.Spot == b.Spot && a.Contents == b.Contents && Math.Abs(a.Start - b.Start) < SameTime && Math.Abs(a.End - b.End) < SameTime;
+
+        string Title()
+        {
+            var ways = new List<string>();
+            foreach (Step step in steps.Where(s => s.Kind == StepKind.Heat).OrderBy(s => s.Start))
+            {
+                string way = Way(step);
+                if (!ways.Contains(way)) ways.Add(way);
+            }
+            if (ways.Count == 0) return "Prepared potato";
+            string all = string.Join(", then ", ways);
+            return char.ToUpperInvariant(all[0]) + all.Substring(1) + " potato";
+        }
+
+        static string Way(Step step)
+        {
+            if (step.Spot == Spot.Pan) return step.Contents == Contents.Oil ? "pan-fried" : "dry-pan roasted";
+            if (step.Contents == Contents.Oil) return "deep-fried";
+            return step.Medium >= 97.0 ? "boiled" : "poached";
+        }
+
+        static string Handwork(List<Step> strokes)
+        {
+            Step last = strokes[strokes.Count - 1];
+            double removed = strokes.Sum(s => s.Removed);
+            if (last.Kind == StepKind.Peel) return $"Peel off {Count(strokes.Count, "strip")}, {Grams(removed)} in all.";
+            if (last.Kind == StepKind.Scoop) return $"Scoop out {Grams(removed)} with a round scoop, in {Count(strokes.Count, "scoop")}.";
+
+            PieceNote[] pieces = last.Pieces.OrderBy(p => p.Mass).ToArray();
+            if (pieces.Length == 0) return $"Make {Count(strokes.Count, "cut")}.";
+            PieceNote middle = pieces[pieces.Length / 2];
+            double lightest = pieces[0].Mass, heaviest = pieces[pieces.Length - 1].Mass;
+            string sizes = heaviest < 1.15 * lightest
+                ? $"about {Grams(middle.Mass)} each"
+                : $"mostly about {Grams(middle.Mass)}, from {Grams(lightest)} to {Grams(heaviest)}";
+            return $"Cut into {Count(pieces.Length, "piece")}, {sizes}. A typical piece is {Size(middle)}.";
+        }
+
+        static string Heating(List<Step> pieces)
+        {
+            Step first = pieces[0];
+            double before = pieces.Sum(s => s.Pieces[0].Mass), after = pieces.Sum(s => s.After.Mass);
+            double minutes = pieces.Average(s => s.End - s.Start), medium = pieces.Average(s => s.Medium);
+            string where;
+            if (first.Spot == Spot.Pan) where = first.Contents == Contents.Oil ? "in an oiled pan" : "in a dry pan";
+            else where = first.Contents == Contents.Oil ? "in deep oil" : "in water";
+            string start = first.MediumAtStart < medium - 15.0 ? $"starting at {first.MediumAtStart:F0} °C and averaging {medium:F0} °C" : $"at {medium:F0} °C";
+            string text = $"Cook {Count(pieces.Count, "piece")} ({Grams(before)}) {where} {start} for {Duration(minutes)}.";
+            text += $" The coldest point reaches {pieces.Min(s => s.After.Coldest):F0} °C";
+            text += before - after > 0.02 * before ? $" and {Grams(before - after)} of water leaves as steam." : ".";
+            return text;
+        }
+
+        string Result()
+        {
+            // The last time each cooked piece came off the heat.
+            List<Step> cooked = steps.Where(s => s.Kind == StepKind.Heat).GroupBy(s => s.Pieces[0].Id).Select(g => g.OrderBy(s => s.End).Last()).ToList();
+            if (cooked.Count == 0) return null;
+            double mass = cooked.Sum(s => s.After.Mass);
+            double firmness = cooked.Sum(s => s.After.Firmness * s.After.Mass) / mass, browning = cooked.Sum(s => s.After.Browning * s.After.Mass) / mass;
+            return $"You get {Grams(mass)} of potato: {Doneness.Softness(firmness)}, {Doneness.Colour(browning)}.";
+        }
+
+        static string Count(int number, string thing) => $"{number.ToString(CultureInfo.InvariantCulture)} {thing}{(number == 1 ? "" : "s")}";
+        public static string Grams(double kilograms) => (kilograms * 1000.0).ToString(kilograms < 0.010 ? "F1" : "F0", CultureInfo.InvariantCulture) + " g";
+        static string Size(PieceNote p) => string.Format(CultureInfo.InvariantCulture, "{0:F0} × {1:F0} × {2:F0} mm", p.Length * 1000.0, p.Width * 1000.0, p.Thickness * 1000.0);
+
+        public static string Duration(double seconds)
+        {
+            int whole = (int)Math.Round(seconds / 5.0) * 5;
+            if (whole < 60) return $"{whole} s";
+            if (whole < 600 && whole % 60 != 0) return $"{whole / 60} min {whole % 60} s";
+            return $"{Math.Round(whole / 60.0):F0} min";
+        }
+    }
+}

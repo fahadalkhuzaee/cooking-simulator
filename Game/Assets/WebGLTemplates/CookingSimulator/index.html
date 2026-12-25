@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cooking Simulator</title>
+  <meta name="description" content="A cooking simulation tool where the result comes from physics. Made by AI.">
+  <link rel="icon" href="data:,">
+  <style>
+    :root { --paper: #faf7f0; --ink: #26221e; --quiet: #6b645c; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #7f8d92; color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    #stage { position: relative; flex: 1; min-height: 0; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; }
+    #start { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: #7f8d92; }
+    #start > div { width: min(520px, 100%); padding: 28px; border-radius: 4px; background: var(--paper); }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    p { margin: 0 0 14px; }
+    progress { width: 100%; height: 10px; accent-color: var(--ink); }
+    #state { margin: 6px 0 0; color: var(--quiet); font-size: 14px; }
+    footer { padding: 6px 16px; background: var(--paper); font-size: 13px; text-align: center; }
+    a { color: inherit; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="unity-canvas" tabindex="-1" aria-label="Cooking Simulator"></canvas>
+    <div id="start" role="status">
+      <div>
+        <h1>Cooking Simulator</h1>
+        <p>A cooking simulation tool where the result comes from physics. It needs a desktop computer with a mouse.</p>
+        <p><strong>Made by AI.</strong> The code, simulation and text were written by Claude, an AI model, directed by a person. It can be wrong and has not been checked by an expert. Do not use it to judge whether food is safe to eat.</p>
+        <progress id="bar" max="1" value="0"></progress>
+        <p id="state">Loading…</p>
+      </div>
+    </div>
+  </div>
+  <footer>Made by AI (Claude), directed by a person. Not food safety advice. <a href="https://github.com/fahadalkhuzaee/cooking-simulator">Source and accuracy</a></footer>
+  <script src="Build/{{{ LOADER_FILENAME }}}"></script>
+  <script>
+    const canvas = document.getElementById("unity-canvas"), start = document.getElementById("start"), state = document.getElementById("state");
+    const fail = text => { start.hidden = false; start.style.display = "grid"; state.textContent = text; };
+    canvas.addEventListener("contextmenu", e => e.preventDefault());
+    // F5 saves the kitchen, as in the help. Ctrl + R still reloads the page.
+    canvas.addEventListener("keydown", e => { if (e.key === "F5" && !e.ctrlKey) e.preventDefault(); });
+    if (typeof createUnityInstance !== "function") fail("The simulator could not be loaded. Reload the page to try again.");
+    else createUnityInstance(canvas, {
+      dataUrl: "Build/{{{ DATA_FILENAME }}}",
+      frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+      codeUrl: "Build/{{{ CODE_FILENAME }}}",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+      productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+      productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+      autoSyncPersistentDataPath: true
+    }, share => {
+      document.getElementById("bar").value = share;
+      if (share >= 0.9) state.textContent = "Preparing the first potato…";
+    }).then(() => { start.style.display = "none"; canvas.focus(); })
+      .catch(problem => fail("This browser could not start the simulator: " + problem));
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+    "name": "Cookin.Interaction",
+    "rootNamespace": "Cookin.Interaction",
+    "references": ["Cookin.Simulation", "Cookin.Rendering", "Unity.InputSystem"],
+    "autoReferenced": true
+}

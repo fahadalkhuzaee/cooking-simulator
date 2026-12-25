@@ -1,0 +1,7 @@
+{
+    "name": "Cookin.Rendering.Editor",
+    "rootNamespace": "Cookin.Rendering.Editor",
+    "references": ["Cookin.Simulation", "Cookin.Rendering", "Cookin.Interaction"],
+    "includePlatforms": ["Editor"],
+    "autoReferenced": true
+}

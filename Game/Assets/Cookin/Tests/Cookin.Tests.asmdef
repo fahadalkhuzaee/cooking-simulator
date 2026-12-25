@@ -1,0 +1,10 @@
+{
+    "name": "Cookin.Tests",
+    "rootNamespace": "Cookin.Tests",
+    "references": ["Cookin.Simulation", "Cookin.Rendering", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+    "includePlatforms": ["Editor"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

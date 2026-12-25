@@ -1,0 +1,295 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Cookin.Rendering;
+using Cookin.Simulation;
+using UnityEngine;
+
+namespace Cookin.Interaction
+{
+    /// <summary>
+    /// The stove, the clock and the cooking itself. Time passes in short stretches worked out on background threads, so
+    /// the picture never waits. If the computer cannot keep up, the clock runs slower instead of the physics getting worse.
+    /// </summary>
+    public sealed class Cookery : MonoBehaviour
+    {
+        /// <summary>Surroundings are brought up to date this often, in cooking seconds.</summary>
+        const double Stretch = 1.0;
+        /// <summary>With one thread, cooking and drawing share each frame, so cooking comes in small bites.</summary>
+        static double ShortestWait => Workers.Alone ? 0.05 : 0.08;
+        static double GoodDuration => Workers.Alone ? 0.02 : 0.05;
+        const float CoolEnough = 21.5f;
+        /// <summary>Shorter visits to the heat are left out of the recipe.</summary>
+        const double ShortestVisit = 5.0;
+
+        [SerializeField] Worktop worktop;
+        [SerializeField] Vector3 potFloor, panFloor;
+        [SerializeField] float potRadius, potDepth, potFilling, panRadius, panDepth, panFilling;
+
+        sealed class Job
+        {
+            public KitchenPiece Piece;
+            public PieceModel Model;
+            public PieceCooking Cooking;
+            public Placement Place;
+            public Spot Spot;
+            public double Heat;
+        }
+
+        /// <summary>One piece's time in a pot or pan, for the recipe.</summary>
+        sealed class Visit
+        {
+            public Step Step;
+            public double MediumTimesSeconds;
+        }
+
+        readonly Dictionary<KitchenPiece, Visit> visits = new Dictionary<KitchenPiece, Visit>();
+        readonly Queue<Action> orders = new Queue<Action>();
+        List<Job> jobs = new List<Job>();
+        Task batch;
+        double batchSeconds, lastBatch, pending, longestBatch = 2.0, batchDuration;
+        double measuredFrom, measuredClock;
+
+        public Kitchen Kitchen { get; private set; }
+        /// <summary>Cooking time since the start, in seconds.</summary>
+        public double Clock { get; private set; }
+        /// <summary>How much faster than real time cooking runs. 0 is paused.</summary>
+        public int Speed { get; private set; } = 1;
+        /// <summary>The speed really reached, which is lower when there is too much food to work out.</summary>
+        public float ReachedSpeed { get; private set; }
+        /// <summary>The clock time at which to stop and ring, or null.</summary>
+        public double? Alarm { get; private set; }
+        /// <summary>Raised after each stretch of cooking.</summary>
+        public event Action Cooked;
+        /// <summary>The state of food was worked out again without time passing, for example after an undo while paused.</summary>
+        public event Action Recalled;
+        /// <summary>Raised whenever nothing is being worked out, so the inside of the food can be looked at.</summary>
+        public event Action Quiet;
+        public event Action<string> Rang;
+
+        /// <summary>The cooking being worked out right now, which must finish before the food can be changed.</summary>
+        public Task Running => batch;
+
+        void Awake() => Kitchen = new Kitchen(SceneScale.ToFood(potFloor), potRadius, potDepth, potFilling, SceneScale.ToFood(panFloor), panRadius, panDepth, panFilling);
+
+        void OnDestroy() => batch?.Wait();
+
+        public void SetSpeed(int speed)
+        {
+            Speed = speed;
+            pending = 0.0;
+            measuredFrom = Time.unscaledTimeAsDouble;
+            measuredClock = Clock;
+            ReachedSpeed = speed;
+        }
+
+        /// <param name="seconds">Cooking time from now, or null to cancel.</param>
+        public void SetAlarm(double? seconds) => Alarm = Clock + seconds;
+
+        public void Ring(string why)
+        {
+            SetSpeed(0);
+            Alarm = null;
+            Rang?.Invoke(why);
+        }
+
+        /// <summary>Changes the stove as soon as the cooking being worked out is done, so both never touch it at once.</summary>
+        public void Order(Action change) => orders.Enqueue(change);
+
+        /// <summary>Puts back a saved clock.</summary>
+        public void SetClock(double seconds)
+        {
+            batch?.Wait();
+            batch = null;
+            Clock = seconds;
+            Alarm = null;
+            visits.Clear();
+            SetSpeed(Speed);
+        }
+
+        void Update()
+        {
+            double now = Time.unscaledTimeAsDouble;
+            // Real time beyond a quarter of a second is let go, so a pause in the program does not cause a burst of cooking.
+            pending = Math.Min(pending + Math.Min(Time.unscaledDeltaTime, 0.1) * Speed, Math.Max(0.3 * Speed, longestBatch));
+            if (batch != null)
+            {
+                if (!batch.IsCompleted) return;
+                Finish();
+            }
+            if (now - measuredFrom > 1.0)
+            {
+                ReachedSpeed = (float)((Clock - measuredClock) / (now - measuredFrom));
+                measuredFrom = now;
+                measuredClock = Clock;
+            }
+            if (worktop.Busy) return;
+            while (orders.Count > 0) orders.Dequeue()();
+            Quiet?.Invoke();
+            if (now - lastBatch >= ShortestWait) Begin(now);
+        }
+
+        void Begin(double now)
+        {
+            batchSeconds = Math.Min(pending, longestBatch);
+            if (Alarm.HasValue) batchSeconds = Math.Max(0.0, Math.Min(batchSeconds, Alarm.Value - Clock));
+            pending -= batchSeconds;
+            lastBatch = now;
+
+            jobs = new List<Job>();
+            double sunk = 0.0;
+            foreach (KitchenPiece piece in worktop.Pieces)
+            {
+                Placement place = piece.Placement;
+                Spot spot = SpotOf(piece);
+                Track(piece, spot);
+                if (spot == Spot.Pot) sunk += piece.Food.Volume * piece.Sunk;
+                bool heating = spot != Spot.Air && VesselAt(spot).Temperature > CoolEnough;
+                bool cooling = piece.Cooking != null && piece.Reading.Hottest > CoolEnough;
+                bool unknown = piece.Cooking == null && !piece.Food.IsRaw;
+                if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = place, Spot = spot });
+            }
+
+            if (batchSeconds == 0.0 && jobs.Count == 0) return;
+            double seconds = batchSeconds, level = Kitchen.Pot.Level(sunk);
+            List<Job> work = jobs;
+            batch = Workers.Run(() =>
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                Work(work, seconds, level);
+                batchDuration = timer.Elapsed.TotalSeconds;
+            });
+        }
+
+        /// <summary>Runs on a background thread.</summary>
+        void Work(List<Job> work, double seconds, double potLevel)
+        {
+            Workers.ForEach(work, job => job.Cooking ??= new PieceCooking(job.Model.Food, job.Model.Surface));
+            int stretches = (int)Math.Ceiling(seconds / Stretch);
+            for (int i = 0; i < stretches; i++)
+            {
+                double step = seconds / stretches;
+                Workers.ForEach(work, job => job.Heat = job.Cooking.Advance(Kitchen, job.Place, step, potLevel));
+                double potHeat = 0.0, panHeat = 0.0;
+                foreach (Job job in work)
+                {
+                    if (job.Spot == Spot.Pot) potHeat += job.Heat;
+                    if (job.Spot == Spot.Pan) panHeat += job.Heat;
+                }
+                Kitchen.Pot.Advance(step, potHeat);
+                Kitchen.Pan.Advance(step, panHeat);
+            }
+            Workers.ForEach(work, job => job.Cooking.Describe());
+        }
+
+        void Finish()
+        {
+            Task done = batch;
+            batch = null;
+            done.GetAwaiter().GetResult();
+            Clock += batchSeconds;
+            // Keep each stretch short enough that a cut never has to wait long for it.
+            if (batchSeconds > 0.0)
+                longestBatch = Math.Clamp(longestBatch * Math.Clamp(GoodDuration / Math.Max(batchDuration, 0.001), 0.5, 1.5), 0.2, 20.0);
+
+            foreach (Job job in jobs)
+                if (job.Piece && job.Piece.Model == job.Model) job.Piece.Take(job.Cooking);
+            foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
+                visit.Value.MediumTimesSeconds += VesselAt(visit.Value.Step.Spot).Temperature * batchSeconds;
+            if (batchSeconds > 0.0) Cooked?.Invoke();
+            else Recalled?.Invoke();
+            if (Alarm.HasValue && Clock >= Alarm.Value - 1e-6) Ring("Time is up.");
+        }
+
+        public Vessel VesselAt(Spot spot) => spot == Spot.Pan ? Kitchen.Pan : Kitchen.Pot;
+
+        public Spot SpotOf(KitchenPiece piece) => Kitchen.SpotOf(piece.Placement.ToKitchen(piece.Food.CentreOfMass));
+
+        /// <summary>Notes when a piece goes into the heat and when it comes out.</summary>
+        void Track(KitchenPiece piece, Spot spot)
+        {
+            if (visits.TryGetValue(piece, out Visit visit))
+            {
+                if (visit.Step.Spot == spot) return;
+                Leave(piece);
+            }
+            if (spot == Spot.Air) return;
+            Vessel vessel = VesselAt(spot);
+            visits[piece] = new Visit
+            {
+                Step = new Step
+                {
+                    Kind = StepKind.Heat, Start = Clock, Spot = spot, Contents = vessel.Contents, MediumAtStart = vessel.Temperature,
+                    Pieces = new[] { Worktop.Note(piece) }
+                }
+            };
+        }
+
+        /// <summary>Closes a piece's time in the heat, because it was taken out, cut or cleared away.</summary>
+        public void Leave(KitchenPiece piece)
+        {
+            if (!visits.TryGetValue(piece, out Visit visit)) return;
+            visits.Remove(piece);
+            Step step = Close(piece, visit);
+            if (step != null) worktop.Story.Add(step);
+        }
+
+        Step Close(KitchenPiece piece, Visit visit)
+        {
+            double seconds = Clock - visit.Step.Start;
+            if (seconds < ShortestVisit) return null;
+            Step step = visit.Step;
+            step.End = Clock;
+            step.Medium = visit.MediumTimesSeconds / seconds;
+            step.After = piece.Reading;
+            return step.Medium < 45.0 ? null : step;
+        }
+
+        /// <summary>Whether a piece, as it is now, has been in the pot or pan long enough to count.</summary>
+        public bool HasBeenIn(KitchenPiece piece, Spot spot) =>
+            visits.TryGetValue(piece, out Visit visit) && visit.Step.Spot == spot
+            || worktop.Story.Steps.Any(step => step.Kind == StepKind.Heat && step.Spot == spot && step.Pieces[0].Id == piece.Food.Id);
+
+        /// <summary>Everything done so far, counting food that is still in the heat as if it came out now.</summary>
+        public Story StorySoFar()
+        {
+            Story story = worktop.Story.Copy();
+            foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
+            {
+                if (!visit.Key) continue;
+                Step step = Close(visit.Key, new Visit { Step = visit.Value.Step.Copy(), MediumTimesSeconds = visit.Value.MediumTimesSeconds });
+                if (step != null) story.Add(step);
+            }
+            return story;
+        }
+
+        void FixedUpdate()
+        {
+            Vessel pot = Kitchen.Pot;
+            bool liquid = pot.Contents != Contents.Nothing && pot.LiquidMass > 0.0;
+            double sunk = 0.0;
+            foreach (KitchenPiece piece in worktop.Pieces) sunk += piece.Food.Volume * piece.Sunk;
+            float surface = potFloor.y + (float)pot.Level(sunk) * SceneScale.UnitsPerMetre, churn = Churn;
+            foreach (KitchenPiece piece in worktop.Pieces)
+            {
+                if (liquid && IsOverPot(piece)) piece.Float(surface, (float)pot.LiquidDensity, churn);
+                else piece.LeaveLiquid();
+            }
+        }
+
+        /// <summary>Middle of a pot's or pan's floor, in the scene.</summary>
+        public Vector3 FloorOf(Spot spot) => spot == Spot.Pan ? panFloor : potFloor;
+        /// <summary>Inner radius of a pot or pan, in the scene.</summary>
+        public float RadiusOf(Spot spot) => (spot == Spot.Pan ? panRadius : potRadius) * SceneScale.UnitsPerMetre;
+
+        bool IsOverPot(KitchenPiece piece)
+        {
+            Vector3 from = piece.CentreOfMass - potFloor;
+            return new Vector2(from.x, from.z).magnitude < potRadius * SceneScale.UnitsPerMetre && from.y > -0.1f && from.y < potDepth * SceneScale.UnitsPerMetre;
+        }
+
+        /// <summary>How strongly the pot is stirring itself, 0 to 1.</summary>
+        public float Churn => Kitchen.Pot.IsBoiling ? Mathf.Clamp01((float)(Kitchen.Pot.SteamRate * Water.LatentHeat.Value / KitchenData.BoilingPower.Value)) : 0f;
+    }
+}

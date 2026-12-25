@@ -1,0 +1,470 @@
+.screen {
+    --ink: rgb(38, 34, 30);
+    --quiet: rgb(105, 97, 88);
+    --paper: rgba(250, 247, 240, 0.95);
+    --chosen: rgb(38, 34, 30);
+    flex-grow: 1;
+    font-size: 20px;
+    color: var(--ink);
+    -unity-font-definition: url("project://database/Assets/Cookin/Rendering/Generated/Interface Font.asset");
+    -unity-text-generator: standard;
+}
+
+.stroke {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.foot {
+    position: absolute;
+    left: 376px;
+    right: 24px;
+    bottom: 24px;
+    align-items: center;
+}
+
+.bar {
+    flex-direction: row;
+    align-items: center;
+    background-color: var(--paper);
+    border-radius: 6px;
+    padding: 6px;
+    margin-top: 10px;
+}
+
+.bar Button {
+    height: 46px;
+    margin: 0 2px;
+    padding: 0 18px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: rgba(0, 0, 0, 0);
+    color: var(--ink);
+    font-size: 20px;
+}
+
+.bar Button:hover {
+    background-color: rgba(38, 34, 30, 0.12);
+}
+
+.bar Button:active {
+    background-color: rgba(38, 34, 30, 0.25);
+}
+
+.bar .chosen, .bar .chosen:hover {
+    background-color: var(--chosen);
+    color: rgb(250, 247, 240);
+}
+
+.gap {
+    width: 1px;
+    height: 30px;
+    margin: 0 8px;
+    background-color: rgba(38, 34, 30, 0.25);
+}
+
+.note {
+    background-color: var(--paper);
+    border-radius: 6px;
+    padding: 8px 16px;
+    margin-top: 10px;
+    white-space: normal;
+    max-width: 1080px;
+    -unity-text-align: middle-center;
+}
+
+.message {
+    -unity-font-style: bold;
+}
+
+.gone {
+    visibility: hidden;
+}
+
+.hidden {
+    display: none;
+}
+
+.bar Slider {
+    width: 460px;
+    height: 34px;
+    margin: 6px 10px;
+    align-items: center;
+    font-size: 20px;
+}
+
+.bar Slider Label {
+    width: 200px;
+    min-width: 200px;
+    color: var(--ink);
+}
+
+.small {
+    background-color: rgba(0, 0, 0, 0);
+    padding: 0;
+}
+
+.small Button {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 17px;
+}
+
+.small Slider {
+    width: 190px;
+}
+
+.head {
+    position: absolute;
+    left: 24px;
+    top: 4px;
+    align-items: flex-start;
+}
+
+.clock {
+    font-size: 28px;
+    width: 130px;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+}
+
+.timer {
+    width: 150px;
+    -unity-text-align: middle-center;
+}
+
+.side {
+    position: absolute;
+    right: 24px;
+    top: 4px;
+    width: 700px;
+    align-items: flex-end;
+}
+
+.legend {
+    width: 420px;
+    margin-top: 10px;
+    padding: 12px 16px;
+    background-color: var(--paper);
+    border-radius: 6px;
+}
+
+.ramp {
+    height: 18px;
+}
+
+.legend-ends {
+    flex-direction: row;
+    justify-content: space-between;
+    font-size: 17px;
+    margin-top: 2px;
+}
+
+.under-mouse {
+    margin-top: 4px;
+    -unity-font-style: bold;
+}
+
+.compare {
+    width: 740px;
+    margin-top: 10px;
+    padding: 12px 14px;
+    background-color: var(--paper);
+    border-radius: 6px;
+}
+
+.table-head, .table-row {
+    flex-direction: row;
+    align-items: center;
+    padding: 3px 0;
+    font-size: 17px;
+}
+
+.table-head {
+    color: var(--quiet);
+}
+
+.table-row {
+    border-top-width: 1px;
+    border-color: rgba(38, 34, 30, 0.12);
+}
+
+.chip {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 6px;
+    margin-right: 6px;
+}
+
+.cell-name {
+    width: 82px;
+}
+
+.cell {
+    width: 84px;
+    -unity-text-align: middle-right;
+}
+
+.cell-word {
+    white-space: nowrap;
+    width: 124px;
+    padding-left: 12px;
+}
+
+.graph {
+    height: 260px;
+    margin-top: 6px;
+}
+
+.graph-note {
+    height: 24px;
+    font-size: 17px;
+}
+
+.tick {
+    position: absolute;
+    font-size: 16px;
+    color: var(--quiet);
+    padding: 0;
+    margin: 0;
+}
+
+.tag {
+    position: absolute;
+    flex-direction: row;
+    align-items: center;
+    padding: 2px 9px;
+    background-color: var(--paper);
+    border-radius: 5px;
+}
+
+.stove {
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    width: 340px;
+}
+
+.hob {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background-color: var(--paper);
+    border-radius: 6px;
+}
+
+.hob-state {
+    white-space: normal;
+}
+
+.hob-row {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 6px;
+}
+
+.hob Button, .window Button {
+    height: 40px;
+    margin: 0 6px 0 0;
+    padding: 0 14px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: rgba(38, 34, 30, 0.10);
+    color: var(--ink);
+    font-size: 19px;
+}
+
+.hob Button:hover, .window Button:hover {
+    background-color: rgba(38, 34, 30, 0.22);
+}
+
+.hob .chosen, .hob .chosen:hover, .window .chosen, .window .chosen:hover {
+    background-color: var(--chosen);
+    color: rgb(250, 247, 240);
+}
+
+.hob Slider {
+    flex-grow: 1;
+    font-size: 19px;
+}
+
+.hob Slider Label {
+    width: 72px;
+    min-width: 72px;
+    color: var(--ink);
+}
+
+.chosen-text {
+    margin: 0 14px;
+}
+
+.shade {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    justify-content: center;
+    background-color: rgba(20, 18, 16, 0.55);
+}
+
+.window {
+    width: 900px;
+    max-height: 940px;
+    padding: 24px 30px;
+    background-color: rgb(250, 247, 240);
+    border-radius: 8px;
+}
+
+.window-head {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+}
+
+.window-title {
+    font-size: 34px;
+    -unity-font-style: bold;
+}
+
+.window .big {
+    height: 52px;
+    margin: 0 0 10px 0;
+    font-size: 21px;
+}
+
+.pair {
+    flex-direction: row;
+    justify-content: space-between;
+}
+
+.window .half {
+    width: 49%;
+}
+
+.pair .kind {
+    flex-grow: 1;
+    height: 66px;
+    margin: 0 4px 8px 0;
+    white-space: normal;
+}
+
+.setting {
+    height: 44px;
+    align-items: center;
+    font-size: 20px;
+    margin: 0 0 10px 0;
+}
+
+.setting Label {
+    width: 200px;
+    min-width: 200px;
+    color: var(--ink);
+}
+
+.heading {
+    font-size: 23px;
+    -unity-font-style: bold;
+    margin: 10px 0 8px 0;
+}
+
+.list {
+    max-height: 430px;
+}
+
+.tall {
+    max-height: 680px;
+}
+
+.recipe {
+    white-space: normal;
+    font-size: 20px;
+}
+
+.entry {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 0;
+    border-top-width: 1px;
+    border-color: rgba(38, 34, 30, 0.12);
+}
+
+.entry-text {
+    flex-grow: 1;
+    flex-shrink: 1;
+    white-space: normal;
+}
+
+.entry-title {
+    -unity-font-style: bold;
+}
+
+.entry-side {
+    width: 250px;
+    white-space: normal;
+    -unity-text-align: middle-right;
+    font-size: 18px;
+}
+
+.small-print {
+    color: var(--quiet);
+    font-size: 18px;
+    margin-top: 8px;
+    white-space: normal;
+}
+
+.panel {
+    width: 480px;
+    margin-top: 10px;
+    padding: 10px 20px;
+    font-size: 18px;
+    background-color: var(--paper);
+    border-radius: 6px;
+}
+
+.title {
+    font-size: 24px;
+    -unity-font-style: bold;
+    margin-bottom: 4px;
+}
+
+/* Low enough for all fifteen rows to end above the stove controls. */
+.row {
+    flex-direction: row;
+    align-items: center;
+    height: 29px;
+    border-top-width: 1px;
+    border-color: rgba(38, 34, 30, 0.12);
+}
+
+.name {
+    width: 130px;
+    color: var(--quiet);
+}
+
+.value {
+    flex-grow: 1;
+}
+
+.status {
+    font-size: 16px;
+    color: var(--quiet);
+    -unity-text-align: middle-right;
+}
+
+.sum {
+    margin-top: 6px;
+}
+
+.about {
+    margin-top: 14px;
+    white-space: normal;
+    font-size: 16px;
+    color: var(--quiet);
+    -unity-text-align: middle-center;
+}

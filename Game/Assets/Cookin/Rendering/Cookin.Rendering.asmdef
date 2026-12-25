@@ -1,0 +1,6 @@
+{
+    "name": "Cookin.Rendering",
+    "rootNamespace": "Cookin.Rendering",
+    "references": ["Cookin.Simulation"],
+    "autoReferenced": true
+}

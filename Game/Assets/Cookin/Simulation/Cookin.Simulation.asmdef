@@ -1,0 +1,8 @@
+{
+    "name": "Cookin.Simulation",
+    "rootNamespace": "Cookin.Simulation",
+    "references": [],
+    "autoReferenced": true,
+    "allowUnsafeCode": true,
+    "noEngineReferences": false
+}

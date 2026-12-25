@@ -1,0 +1,30 @@
+# Unity generated
+/Game/[Ll]ibrary/
+/Game/[Tt]emp/
+/Game/[Oo]bj/
+/Game/[Bb]uild/
+/Game/[Bb]uilds/
+/Game/[Ll]ogs/
+/Game/[Uu]ser[Ss]ettings/
+/Game/[Mm]emoryCaptures/
+/Game/[Rr]ecordings/
+*.csproj
+*.sln
+*.slnx
+*.pidb
+*.booproj
+*.unityproj
+.vs/
+.vscode/
+.idea/
+
+# Python and R
+.venv/
+__pycache__/
+.Rhistory
+.RData
+.Rproj.user/
+
+# Local settings
+.claude/settings.local.json
+Thumbs.db

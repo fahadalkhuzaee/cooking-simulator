@@ -1,0 +1,591 @@
+using System;
+using System.Collections.Generic;
+
+namespace Cookin.Simulation
+{
+    /// <summary>What a spot on the surface is touching.</summary>
+    public readonly struct Exposure
+    {
+        /// <summary>How hot it is, in C, and how easily heat crosses, in W/m2K.</summary>
+        public readonly double Temperature, Transfer;
+        /// <summary>Water vapour in the air there, in kg/m3. Negative where the surface cannot dry into air.</summary>
+        public readonly double Vapour;
+        /// <summary>The part of the transfer that comes from moving air. Only that part also carries vapour away; radiated heat does not.</summary>
+        public readonly double Convection;
+
+        public Exposure(double temperature, double transfer, double vapour = -1.0) : this(temperature, transfer, vapour, transfer) { }
+
+        public Exposure(double temperature, double transfer, double vapour, double convection)
+        {
+            Convection = convection;
+            Temperature = temperature;
+            Transfer = transfer;
+            Vapour = vapour;
+        }
+    }
+
+    /// <summary>
+    /// One piece of food cooking. Every cell holds heat and water in proportion to the food really in it. Heat enters
+    /// through the piece's true surface area, over the true distance from that surface.
+    /// </summary>
+    public sealed class CookingGrid
+    {
+        const double H = FoodPiece.CellSize;
+        /// <summary>Cells less full than this are joined to a fuller neighbour. Alone, they would need tiny time steps.</summary>
+        const int SmallestNode = 32;
+        const double SafetyFactor = 0.8;
+        const int ChunkSize = 4096;
+        /// <summary>Part of the surface belonging to one node, facing roughly one way.</summary>
+        public struct Patch
+        {
+            public int Node;
+            public double Area, Depth;
+            public Double3 Point, Normal;
+        }
+
+        readonly FoodPiece piece;
+        readonly CookingModel model;
+        readonly CookingModel.Fixed values;
+        readonly int[] nodeOf;
+        readonly double[] volume, dry;
+        readonly Double3[] centre;
+        int[] firstLink, linkTo;
+        double[] linkSize;
+        Patch[] patches;
+        int[] firstPatch;
+
+        double[] now, next, moisture, nextMoisture;
+        readonly float[] starch, firmness, browning;
+        // Refreshed at the start of every Advance.
+        readonly double[] conductivity, drain, heatFlow, waterFlow, patchFlow;
+        bool drying;
+
+        public FoodPiece Piece => piece;
+        public IReadOnlyList<Patch> Patches => patches;
+        public int NodeCount => volume.Length;
+        /// <summary>The last time step used, in seconds.</summary>
+        public double TimeStep { get; private set; }
+        /// <summary>Heat taken in through the surface since the start, in joules.</summary>
+        public double HeatIn { get; private set; }
+        /// <summary>Part of that heat which left again with steam and vapour, in joules.</summary>
+        public double SteamHeat { get; private set; }
+        /// <summary>Water that has left since the start, in kg.</summary>
+        public double SteamMass { get; private set; }
+
+        public CookingGrid(FoodPiece piece, PieceSurface surface, CookingModel model)
+        {
+            this.piece = piece;
+            this.model = model;
+            values = model.Values;
+            nodeOf = JoinSmallCells(out int count);
+            volume = new double[count];
+            dry = new double[count];
+            centre = new Double3[count];
+            now = new double[count];
+            next = new double[count];
+            moisture = new double[count];
+            nextMoisture = new double[count];
+            starch = new float[count];
+            firmness = new float[count];
+            browning = new float[count];
+            conductivity = new double[count];
+            drain = new double[count];
+            FillNodes();
+            LinkNodes();
+            heatFlow = new double[linkTo.Length];
+            waterFlow = new double[linkTo.Length];
+            AttachSurface(surface);
+            patchFlow = new double[patches.Length];
+            for (int n = 1; n < count && !drying; n++) drying = moisture[n] != moisture[0];
+        }
+
+        public CookingGrid(FoodPiece piece, PieceSurface surface) : this(piece, surface, CookingModel.For(piece.Kind)) { }
+
+        int CellIndex(int x, int y, int z) => x + piece.SizeX * (y + piece.SizeY * z);
+
+        /// <summary>Gives every occupied cell a node number, plus one. Zero means no food.</summary>
+        int[] JoinSmallCells(out int count)
+        {
+            ulong[] cells = piece.Cells;
+            var joined = new int[cells.Length];
+            Workers.For(0, piece.SizeZ, z =>
+            {
+                for (int y = 0; y < piece.SizeY; y++)
+                {
+                    for (int x = 0; x < piece.SizeX; x++)
+                    {
+                        int i = CellIndex(x, y, z), size = Separation.Count(cells[i]);
+                        joined[i] = i;
+                        if (size == 0 || size >= SmallestNode) continue;
+                        int bestSize = size, bestCell = i, bestTouch = 0;
+                        for (int side = 0; side < 6; side++)
+                        {
+                            int other = Neighbour(x, y, z, side);
+                            if (other < 0) continue;
+                            int otherSize = Separation.Count(cells[other]), touch = Touch(cells[i], cells[other], side);
+                            // Only ever join a fuller cell, so that joining can never go round in a circle.
+                            if (touch == 0 || otherSize <= size) continue;
+                            if (touch < bestTouch || touch == bestTouch && otherSize <= bestSize) continue;
+                            bestTouch = touch;
+                            bestSize = otherSize;
+                            bestCell = other;
+                        }
+                        joined[i] = bestCell;
+                    }
+                }
+            });
+
+            var node = new int[cells.Length];
+            count = 0;
+            for (int i = 0; i < cells.Length; i++)
+                if (cells[i] != 0 && joined[i] == i) node[i] = ++count;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i] == 0 || joined[i] == i) continue;
+                int root = joined[i];
+                while (joined[root] != root) root = joined[root];
+                node[i] = node[root];
+            }
+            return node;
+        }
+
+        /// <summary>Sides 0 to 5 are -x, +x, -y, +y, -z, +z. Returns -1 outside the grid.</summary>
+        int Neighbour(int x, int y, int z, int side)
+        {
+            switch (side)
+            {
+                case 0: return x > 0 ? CellIndex(x - 1, y, z) : -1;
+                case 1: return x + 1 < piece.SizeX ? CellIndex(x + 1, y, z) : -1;
+                case 2: return y > 0 ? CellIndex(x, y - 1, z) : -1;
+                case 3: return y + 1 < piece.SizeY ? CellIndex(x, y + 1, z) : -1;
+                case 4: return z > 0 ? CellIndex(x, y, z - 1) : -1;
+                default: return z + 1 < piece.SizeZ ? CellIndex(x, y, z + 1) : -1;
+            }
+        }
+
+        /// <summary>How many of the 16 sample pairs across a cell side are food on both sides.</summary>
+        static int Touch(ulong cell, ulong other, int side)
+        {
+            const ulong x = 0x1111111111111111UL, y = 0x000F000F000F000FUL, z = 0xFFFFUL;
+            switch (side)
+            {
+                case 0: return Separation.Count(cell & (other >> 3) & x);
+                case 1: return Separation.Count((cell >> 3) & other & x);
+                case 2: return Separation.Count(cell & (other >> 12) & y);
+                case 3: return Separation.Count((cell >> 12) & other & y);
+                case 4: return Separation.Count(cell & (other >> 48) & z);
+                default: return Separation.Count((cell >> 48) & other & z);
+            }
+        }
+
+        void FillNodes()
+        {
+            Condition condition = piece.Condition;
+            var heatHeld = new double[volume.Length];
+            for (int z = 0, i = 0; z < piece.SizeZ; z++)
+            {
+                for (int y = 0; y < piece.SizeY; y++)
+                {
+                    for (int x = 0; x < piece.SizeX; x++, i++)
+                    {
+                        ulong mask = piece.Cells[i];
+                        if (mask == 0) continue;
+                        double sx = 128.0, sy = 128.0, sz = 128.0;
+                        int size = 64;
+                        if (mask != FoodPiece.Full)
+                        {
+                            size = 0;
+                            sx = sy = sz = 0.0;
+                            for (int bit = 0; bit < 64; bit++)
+                            {
+                                if ((mask >> bit & 1UL) == 0) continue;
+                                size++;
+                                sx += (bit & 3) + 0.5;
+                                sy += (bit >> 2 & 3) + 0.5;
+                                sz += (bit >> 4) + 0.5;
+                            }
+                        }
+                        int node = nodeOf[i] - 1, c = condition.IsUniform ? 0 : i;
+                        double corner = 4.0 * size, wet = condition.Water[c] * values.RawMoisture;
+                        volume[node] += size;
+                        centre[node] += new Double3(
+                            corner * (piece.OffsetX + x) + sx, corner * (piece.OffsetY + y) + sy, corner * (piece.OffsetZ + z) + sz);
+                        // Joined cells share their heat, not their temperature, or drier cells would gain some from nowhere.
+                        double capacity = size * (values.DryHeat + wet * values.WaterHeat);
+                        heatHeld[node] += capacity * condition.Temperature[c];
+                        now[node] += capacity;
+                        moisture[node] += size * wet;
+                        starch[node] += size * condition.Starch[c];
+                        firmness[node] += size * condition.Firmness[c];
+                        browning[node] += size * condition.Browning[c];
+                    }
+                }
+            }
+            for (int n = 0; n < volume.Length; n++)
+            {
+                double size = volume[n];
+                centre[n] *= FoodPiece.SampleSize / size;
+                now[n] = heatHeld[n] / now[n];
+                moisture[n] /= size;
+                starch[n] /= (float)size;
+                firmness[n] /= (float)size;
+                browning[n] /= (float)size;
+                volume[n] *= FoodPiece.SampleVolume;
+                dry[n] = volume[n] * values.DryDensity;
+            }
+        }
+
+        void LinkNodes()
+        {
+            var from = new List<int>(3 * volume.Length);
+            var to = new List<int>(3 * volume.Length);
+            var size = new List<double>(3 * volume.Length);
+            for (int z = 0, i = 0; z < piece.SizeZ; z++)
+            {
+                for (int y = 0; y < piece.SizeY; y++)
+                {
+                    for (int x = 0; x < piece.SizeX; x++, i++)
+                    {
+                        if (piece.Cells[i] == 0) continue;
+                        for (int side = 1; side < 6; side += 2)
+                        {
+                            int other = Neighbour(x, y, z, side);
+                            if (other < 0 || piece.Cells[other] == 0 || nodeOf[other] == nodeOf[i]) continue;
+                            int touch = Touch(piece.Cells[i], piece.Cells[other], side);
+                            if (touch == 0) continue;
+                            int a = nodeOf[i] - 1, b = nodeOf[other] - 1;
+                            Double3 apart = centre[b] - centre[a];
+                            double along = Math.Abs(side == 1 ? apart.X : side == 3 ? apart.Y : apart.Z);
+                            from.Add(a);
+                            to.Add(b);
+                            size.Add(touch / 16.0 * H * H / Math.Max(along, 0.5 * H));
+                        }
+                    }
+                }
+            }
+
+            firstLink = new int[volume.Length + 1];
+            for (int i = 0; i < from.Count; i++)
+            {
+                firstLink[from[i] + 1]++;
+                firstLink[to[i] + 1]++;
+            }
+            for (int n = 0; n < volume.Length; n++) firstLink[n + 1] += firstLink[n];
+            var used = new int[volume.Length];
+            linkTo = new int[2 * from.Count];
+            linkSize = new double[2 * from.Count];
+            for (int i = 0; i < from.Count; i++)
+            {
+                int a = firstLink[from[i]] + used[from[i]]++, b = firstLink[to[i]] + used[to[i]]++;
+                linkTo[a] = to[i];
+                linkTo[b] = from[i];
+                linkSize[a] = linkSize[b] = size[i];
+            }
+        }
+
+        void AttachSurface(PieceSurface surface)
+        {
+            var gathered = new Dictionary<long, Patch>();
+            foreach (int[] triangles in new[] { surface.SkinTriangles, surface.FleshTriangles })
+            {
+                for (int t = 0; t < triangles.Length; t += 3)
+                {
+                    Double3 a = surface.Positions[triangles[t]], b = surface.Positions[triangles[t + 1]], c = surface.Positions[triangles[t + 2]];
+                    Double3 cross = Double3.Cross(b - a, c - a);
+                    double area = 0.5 * cross.Length;
+                    if (area < 1e-14) continue;
+                    Double3 normal = cross.Normalized, point = (a + b + c) * (1.0 / 3.0);
+                    int node = NodeUnder(point, normal);
+                    double depth = Math.Max(Double3.Dot(point - centre[node], normal), 0.1 * H);
+
+                    long key = 6L * node + Facing(normal);
+                    gathered.TryGetValue(key, out Patch patch);
+                    patch.Node = node;
+                    patch.Area += area;
+                    patch.Depth += area / depth;
+                    patch.Point += point * area;
+                    patch.Normal += normal * area;
+                    gathered[key] = patch;
+                }
+            }
+
+            patches = new Patch[gathered.Count];
+            gathered.Values.CopyTo(patches, 0);
+            Array.Sort(patches, (a, b) => a.Node != b.Node ? a.Node.CompareTo(b.Node) : a.Area.CompareTo(b.Area));
+            firstPatch = new int[volume.Length + 1];
+            for (int i = 0; i < patches.Length; i++)
+            {
+                patches[i].Depth = patches[i].Area / patches[i].Depth;
+                patches[i].Point *= 1.0 / patches[i].Area;
+                patches[i].Normal = patches[i].Normal.Normalized;
+                firstPatch[patches[i].Node + 1]++;
+            }
+            for (int n = 0; n < volume.Length; n++) firstPatch[n + 1] += firstPatch[n];
+        }
+
+        static int Facing(Double3 n)
+        {
+            double x = Math.Abs(n.X), y = Math.Abs(n.Y), z = Math.Abs(n.Z);
+            if (x >= y && x >= z) return n.X > 0.0 ? 1 : 0;
+            if (y >= z) return n.Y > 0.0 ? 3 : 2;
+            return n.Z > 0.0 ? 5 : 4;
+        }
+
+        /// <summary>The node just below a point on the surface.</summary>
+        public int NodeUnder(Double3 point, Double3 normal)
+        {
+            for (double depth = 0.1; depth < 1.3; depth += 0.2)
+            {
+                Double3 p = (point - normal * (depth * H)) * (1.0 / H);
+                int node = NodeAt((int)Math.Floor(p.X) - piece.OffsetX, (int)Math.Floor(p.Y) - piece.OffsetY, (int)Math.Floor(p.Z) - piece.OffsetZ);
+                if (node >= 0) return node;
+            }
+            return NearestNode(point);
+        }
+
+        int NodeAt(int x, int y, int z) =>
+            x < 0 || y < 0 || z < 0 || x >= piece.SizeX || y >= piece.SizeY || z >= piece.SizeZ ? -1 : nodeOf[CellIndex(x, y, z)] - 1;
+
+        int NearestNode(Double3 point)
+        {
+            int cx = (int)Math.Floor(point.X / H) - piece.OffsetX, cy = (int)Math.Floor(point.Y / H) - piece.OffsetY, cz = (int)Math.Floor(point.Z / H) - piece.OffsetZ;
+            int furthest = 2 + Math.Max(piece.SizeX, Math.Max(piece.SizeY, piece.SizeZ))
+                + Math.Max(Outside(cx, piece.SizeX), Math.Max(Outside(cy, piece.SizeY), Outside(cz, piece.SizeZ)));
+            for (int reach = 1; reach <= furthest; reach++)
+            {
+                int nearest = -1;
+                double best = double.MaxValue;
+                for (int z = cz - reach; z <= cz + reach; z++)
+                {
+                    for (int y = cy - reach; y <= cy + reach; y++)
+                    {
+                        for (int x = cx - reach; x <= cx + reach; x++)
+                        {
+                            int node = NodeAt(x, y, z);
+                            if (node < 0) continue;
+                            double distance = (centre[node] - point).Length;
+                            if (distance >= best) continue;
+                            best = distance;
+                            nearest = node;
+                        }
+                    }
+                }
+                if (nearest >= 0) return nearest;
+            }
+            return 0;
+        }
+
+        static int Outside(int at, int size) => at < 0 ? -at : Math.Max(at - size + 1, 0);
+
+        /// <summary>Moves time forward with the surroundings held fixed. Keep it to a second or two so that they stay up to date.</summary>
+        /// <param name="exposures">What each patch is touching, in the order of Patches.</param>
+        public unsafe void Advance(double seconds, Exposure[] exposures)
+        {
+            if (seconds <= 0.0) return;
+            if (exposures.Length != patches.Length) throw new ArgumentException("There must be one exposure for each patch.");
+            for (int p = 0; p < exposures.Length && !drying; p++)
+                drying = values.Cooks != 0 && (exposures[p].Vapour >= 0.0 || exposures[p].Temperature > values.Boiling);
+
+            int chunks = (NodeCount + ChunkSize - 1) / ChunkSize;
+            var totals = new CookingKernel.Totals[chunks];
+            fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, drained = drain,
+                sizes = linkSize, heat = heatFlow, water = waterFlow, patch = patchFlow, starchRate = model.StarchRate, starchLimit = model.StarchLimit, firmnessLimit = model.FirmnessLimit,
+                softeningRate = model.SofteningRate, browningRate = model.BrowningRate, movement = model.WaterMovement,
+                boilingAt = model.BoilingAt, activity = model.Activity)
+            fixed (float* s = starch, f = firmness, b = browning)
+            fixed (int* links = firstLink, to = linkTo, firstOf = firstPatch)
+            fixed (Patch* outside = patches)
+            fixed (Exposure* touching = exposures)
+            {
+                var g = new CookingKernel.Grid
+                {
+                    Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Drain = drained,
+                    LinkSize = sizes, HeatFlow = heat, WaterFlow = water, PatchFlow = patch, Starch = s, Firmness = f, Browning = b,
+                    FirstLink = links, LinkTo = to, FirstPatch = firstOf, Patches = outside, Exposures = touching,
+                    StarchRate = starchRate, StarchLimit = starchLimit, FirmnessLimit = firmnessLimit, SofteningRate = softeningRate, BrowningRate = browningRate, WaterMovement = movement,
+                    BoilingAt = boilingAt, Activity = activity, Model = values, Drying = (byte)(drying ? 1 : 0)
+                };
+
+                ForChunks(chunks, c => CookingKernel.Conduct(ref g, First(c), End(c)));
+                ForChunks(chunks, c => CookingKernel.Prepare(ref g, First(c), End(c), seconds, ref totals[c]));
+                double longest = double.MaxValue;
+                foreach (CookingKernel.Totals total in totals) longest = Math.Min(longest, total.LongestStep);
+                int steps = Math.Max(1, (int)Math.Ceiling(seconds / (SafetyFactor * longest)));
+                double step = TimeStep = seconds / steps;
+
+                for (int i = 0; i < steps; i++)
+                {
+                    if (drying) ForChunks(chunks, c => CookingKernel.Dry(ref g, First(c), End(c), step, ref totals[c]));
+                    else ForChunks(chunks, c => CookingKernel.Warm(ref g, First(c), End(c), step, ref totals[c]));
+                    double* spare = g.Now;
+                    g.Now = g.Next;
+                    g.Next = spare;
+                    (now, next) = (next, now);
+                    if (!drying) continue;
+                    spare = g.Moisture;
+                    g.Moisture = g.NextMoisture;
+                    g.NextMoisture = spare;
+                    (moisture, nextMoisture) = (nextMoisture, moisture);
+                }
+                if (values.Cooks != 0) ForChunks(chunks, c => CookingKernel.Cook(ref g, First(c), End(c), seconds));
+            }
+            foreach (CookingKernel.Totals total in totals)
+            {
+                HeatIn += total.Entered;
+                SteamHeat += total.SteamHeat;
+                SteamMass += total.SteamMass;
+            }
+        }
+
+        static void ForChunks(int chunks, Action<int> work)
+        {
+            if (chunks == 1) work(0);
+            else Workers.For(0, chunks, work);
+        }
+
+        static int First(int chunk) => chunk * ChunkSize;
+        int End(int chunk) => Math.Min((chunk + 1) * ChunkSize, NodeCount);
+
+        /// <summary>Heat held by the food, measured from 0 C, in joules.</summary>
+        public double HeatHeld
+        {
+            get
+            {
+                double sum = 0.0;
+                for (int n = 0; n < now.Length; n++) sum += dry[n] * (values.DryHeat + moisture[n] * values.WaterHeat) * now[n];
+                return sum;
+            }
+        }
+
+        /// <summary>Average over the volume, in C.</summary>
+        public double MeanTemperature
+        {
+            get
+            {
+                double sum = 0.0, total = 0.0;
+                for (int n = 0; n < now.Length; n++)
+                {
+                    sum += volume[n] * now[n];
+                    total += volume[n];
+                }
+                return sum / total;
+            }
+        }
+
+        public void Extremes(out double coldest, out double hottest)
+        {
+            coldest = double.MaxValue;
+            hottest = double.MinValue;
+            foreach (double t in now)
+            {
+                coldest = Math.Min(coldest, t);
+                hottest = Math.Max(hottest, t);
+            }
+        }
+
+        /// <summary>Temperature of the outermost layer, averaged over the whole surface, during the last Advance.</summary>
+        public double SurfaceTemperature(Exposure[] exposures)
+        {
+            double sum = 0.0, area = 0.0;
+            for (int p = 0; p < patches.Length; p++)
+            {
+                double inside = now[patches[p].Node], outside = exposures[p].Temperature;
+                sum += patches[p].Area * outside - patchFlow[p] * (outside - inside) / exposures[p].Transfer;
+                area += patches[p].Area;
+            }
+            return sum / area;
+        }
+
+        public double WaterMass
+        {
+            get
+            {
+                double sum = 0.0;
+                for (int n = 0; n < now.Length; n++) sum += dry[n] * moisture[n];
+                return sum;
+            }
+        }
+
+        /// <summary>Temperature inside the food, blended smoothly between cells.</summary>
+        public double TemperatureAt(Double3 point) => ReadingAt(point).Temperature;
+
+        /// <summary>The state at a point inside the food, blended smoothly between cells.</summary>
+        public CellReading ReadingAt(Double3 point) => TryReadingAt(point, out CellReading reading) ? reading : ReadingOf(NearestNode(point));
+
+        /// <summary>Like ReadingAt, but gives up when there is no food within a cell of the point.</summary>
+        public bool TryReadingAt(Double3 point, out CellReading reading)
+        {
+            double fx = point.X / H - piece.OffsetX - 0.5, fy = point.Y / H - piece.OffsetY - 0.5, fz = point.Z / H - piece.OffsetZ - 0.5;
+            int x = (int)Math.Floor(fx), y = (int)Math.Floor(fy), z = (int)Math.Floor(fz);
+            double sum = 0.0, t = 0.0, w = 0.0, s = 0.0, f = 0.0, b = 0.0;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                int dx = corner & 1, dy = corner >> 1 & 1, dz = corner >> 2;
+                int node = NodeAt(x + dx, y + dy, z + dz);
+                if (node < 0) continue;
+                double weight = Share(fx - x, dx) * Share(fy - y, dy) * Share(fz - z, dz) + 1e-9;
+                sum += weight;
+                t += weight * now[node];
+                w += weight * moisture[node];
+                s += weight * starch[node];
+                f += weight * firmness[node];
+                b += weight * browning[node];
+            }
+            reading = sum == 0.0 ? default : new CellReading(t / sum, w / sum / values.RawMoisture, s / sum, f / sum, b / sum);
+            return sum > 0.0;
+        }
+
+        static double Share(double along, int far) => far == 1 ? along : 1.0 - along;
+
+        public CellReading ReadingOf(int node) =>
+            new CellReading(now[node], moisture[node] / values.RawMoisture, starch[node], firmness[node], browning[node]);
+
+        /// <summary>The whole piece at a glance.</summary>
+        public PieceReading Summary()
+        {
+            double total = 0.0, t = 0.0, s = 0.0, f = 0.0, brown = 0.0, area = 0.0, coldest = double.MaxValue, hottest = double.MinValue, firmest = 0.0;
+            int coldestNode = 0;
+            for (int n = 0; n < now.Length; n++)
+            {
+                double size = volume[n];
+                total += size;
+                t += size * now[n];
+                s += size * starch[n];
+                f += size * firmness[n];
+                if (firmness[n] > firmest) firmest = firmness[n];
+                if (now[n] > hottest) hottest = now[n];
+                if (now[n] >= coldest) continue;
+                coldest = now[n];
+                coldestNode = n;
+            }
+            foreach (Patch patch in patches)
+            {
+                brown += patch.Area * browning[patch.Node];
+                area += patch.Area;
+            }
+            return new PieceReading(piece.DryMass + WaterMass, piece.RawMass, t / total, coldest, hottest, centre[coldestNode], s / total, f / total, firmest, brown / area);
+        }
+
+        /// <summary>The piece as it is now, for cutting, copying or saving.</summary>
+        public FoodPiece Snapshot()
+        {
+            int cells = piece.Cells.Length;
+            var t = new double[cells];
+            var w = new double[cells];
+            var s = new float[cells];
+            var f = new float[cells];
+            var b = new float[cells];
+            for (int i = 0; i < cells; i++)
+            {
+                int n = nodeOf[i] - 1;
+                if (n < 0) continue;
+                t[i] = now[n];
+                w[i] = moisture[n] / values.RawMoisture;
+                s[i] = starch[n];
+                f[i] = firmness[n];
+                b[i] = browning[n];
+            }
+            return new FoodPiece(piece, new Condition(t, w, s, f, b));
+        }
+    }
+}
