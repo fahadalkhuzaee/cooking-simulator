@@ -28,7 +28,7 @@ namespace Cookin.Interaction
         VisualElement scoop, panel, stroke, send, legend, ramp, depth, comparePanel, tags;
         Slider scoopSize, depthSlider, ringSlider;
         Label hint, message, title, clock, timer, slow, chosen, underMouse, legendLow, legendMid, legendHigh;
-        Label mass, volume, density, area, size, temperature, coldest, hottest, water, softness, softnessStatus, browning, parent, total, steam, putIn, massStatus, waterStatus;
+        Label mass, volume, density, area, size, temperature, coldest, hottest, water, softness, softnessStatus, browning, parent, total, steam, fat, putIn, oil, oilStatus, massStatus, waterStatus, volumeStatus;
         StovePanel[] stove;
         ComparePanel comparison;
         Windows windows;
@@ -133,6 +133,7 @@ namespace Cookin.Interaction
             mass = root.Q<Label>("mass");
             massStatus = root.Q<Label>("mass-status");
             volume = root.Q<Label>("volume");
+            volumeStatus = root.Q<Label>("volume-status");
             density = root.Q<Label>("density");
             area = root.Q<Label>("area");
             size = root.Q<Label>("size");
@@ -148,6 +149,9 @@ namespace Cookin.Interaction
             parent = root.Q<Label>("parent");
             total = root.Q<Label>("total");
             steam = root.Q<Label>("steam");
+            fat = root.Q<Label>("oil-taken");
+            oil = root.Q<Label>("oil");
+            oilStatus = root.Q<Label>("oil-status");
             putIn = root.Q<Label>("put-in");
 
             stove = new[] { new StovePanel(root.Q("pot"), cookery, Spot.Pot), new StovePanel(root.Q("pan"), cookery, Spot.Pan) };
@@ -332,34 +336,40 @@ namespace Cookin.Interaction
         {
             total.text = $"{Worktop.Grams(worktop.TotalMass)} in {worktop.Pieces.Count}";
             steam.text = Worktop.Grams(worktop.SteamLost);
+            fat.text = Worktop.Grams(worktop.OilTaken);
             putIn.text = Worktop.Grams(worktop.PutInMass);
             KitchenPiece piece = cook.Selected;
             title.text = piece ? $"Piece {piece.Food.Id}, {piece.Food.Kind.Name.ToLowerInvariant()}" : "Nothing selected";
             if (!piece)
             {
-                foreach (Label label in new[] { mass, volume, density, area, size, temperature, coldest, hottest, water, softness, browning, parent }) label.text = "–";
+                foreach (Label label in new[] { mass, volume, density, area, size, temperature, coldest, hottest, water, oil, softness, browning, parent }) label.text = "–";
                 return;
             }
             FoodPiece food = piece.Food;
             PieceReading now = piece.Reading;
-            PieceHull hull = piece.Model.Hull;
-            double left = now.Mass - food.DryMass;
+            PieceModel model = piece.Model;
+            double left = now.Mass - now.Oil - food.DryMass;
             mass.text = Worktop.Grams(now.Mass);
             massStatus.text = $"{Status(food.Kind.Density)} density";
-            volume.text = $"{food.Volume * 1e6:F2} cm³";
-            density.text = $"{now.Mass / food.Volume / 1000.0:F2} g/cm³";
-            area.text = $"{piece.Model.SurfaceArea * 1e4:F1} cm²";
-            size.text = $"{hull.Length * 1000.0:F1} × {hull.Width * 1000.0:F1} × {hull.Thickness * 1000.0:F1} mm";
+            volume.text = $"{now.Volume * 1e6:F2} cm³";
+            volumeStatus.text = now.Volume > 0.9995 * food.Volume ? "from its shape" : $"{100.0 * now.Volume / food.Volume:F0}% of raw";
+            density.text = $"{now.Mass / now.Volume / 1000.0:F2} g/cm³";
+            area.text = $"{(piece.Cooking?.Grid.Area ?? model.SurfaceArea) * 1e4:F1} cm²";
+            size.text = $"{model.Length * 1000.0:F1} × {model.Width * 1000.0:F1} × {model.Thickness * 1000.0:F1} mm";
             temperature.text = $"{now.Mean:F1} °C";
             coldest.text = $"{now.Coldest:F1} °C";
             hottest.text = $"{now.Hottest:F1} °C";
             water.text = $"{left / now.Mass * 100.0:F0} % ({Worktop.Grams(left)})";
             waterStatus.text = Status(food.Kind.Water);
+            oil.text = now.Oil > 0.0 ? $"{now.Oil / now.Mass * 100.0:F1} % ({Worktop.Grams(now.Oil)})" : "none";
+            oilStatus.text = now.Oil > 0.0 && piece.Cooking != null ? OutsideOil(piece.Cooking.OilOutside / now.Oil) : "";
             softness.text = Doneness.Softness(now.Firmness);
             softnessStatus.text = $"{100.0 * now.Firmness:F0}% as firm as raw";
             browning.text = Doneness.Colour(now.Browning);
             parent.text = food.ParentId == 0 ? "the start" : $"piece {food.ParentId}";
         }
+
+        static string OutsideOil(double share) => share < 0.005 ? "soaked in" : $"{100.0 * share:F0}% still outside";
 
         static string Status(PhysicalValue value) => value.Status.ToString().ToLowerInvariant();
 

@@ -32,7 +32,7 @@ namespace Cookin.Interaction
             foreach (KitchenPiece piece in worktop.Pieces)
             {
                 if (cookery.SpotOf(piece) != spot) continue;
-                if (!isPan) sunk += piece.Food.Volume * piece.Sunk;
+                if (!isPan) sunk += piece.Reading.Volume * piece.Sunk;
                 if (piece.Cooking != null) foodSteam += piece.Cooking.SteamRate;
             }
             bool running = cookery.Speed > 0;

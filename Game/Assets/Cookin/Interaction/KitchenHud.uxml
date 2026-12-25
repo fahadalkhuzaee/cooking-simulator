@@ -20,7 +20,7 @@
             <ui:VisualElement name="panel" class="panel hidden">
                 <ui:Label name="title" class="title" />
                 <ui:VisualElement class="row"><ui:Label text="Weight" class="name" /><ui:Label name="mass" class="value" /><ui:Label name="mass-status" text="" class="status" /></ui:VisualElement>
-                <ui:VisualElement class="row"><ui:Label text="Volume" class="name" /><ui:Label name="volume" class="value" /><ui:Label text="from its shape" class="status" /></ui:VisualElement>
+                <ui:VisualElement class="row"><ui:Label text="Volume" class="name" /><ui:Label name="volume" class="value" /><ui:Label name="volume-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Density" class="name" /><ui:Label name="density" class="value" /><ui:Label name="density-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Surface" class="name" /><ui:Label name="area" class="value" /><ui:Label text="from its shape" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Size" class="name" /><ui:Label name="size" class="value" /><ui:Label text="from its shape" class="status" /></ui:VisualElement>
@@ -28,11 +28,13 @@
                 <ui:VisualElement class="row"><ui:Label text="Coldest" class="name" /><ui:Label name="coldest" class="value" /><ui:Label text="simulated" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Hottest" class="name" /><ui:Label name="hottest" class="value" /><ui:Label text="simulated" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Water" class="name" /><ui:Label name="water" class="value" /><ui:Label name="water-status" text="" class="status" /></ui:VisualElement>
+                <ui:VisualElement class="row"><ui:Label text="Oil" class="name" /><ui:Label name="oil" class="value" /><ui:Label name="oil-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Inside" class="name" /><ui:Label name="softness" class="value" /><ui:Label name="softness-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Outside" class="name" /><ui:Label name="browning" class="value" /><ui:Label name="browning-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Came from" class="name" /><ui:Label name="parent" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row sum"><ui:Label text="All pieces" class="name" /><ui:Label name="total" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Steam lost" class="name" /><ui:Label name="steam" class="value" /></ui:VisualElement>
+                <ui:VisualElement class="row"><ui:Label text="Oil taken up" class="name" /><ui:Label name="oil-taken" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Put in" class="name" /><ui:Label name="put-in" class="value" /></ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>

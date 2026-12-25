@@ -20,7 +20,9 @@ namespace Cookin.Simulation
     public readonly struct PieceReading
     {
         /// <summary>In kg.</summary>
-        public readonly double Mass, RawMass;
+        public readonly double Mass, RawMass, Oil;
+        /// <summary>As it is now, in m3.</summary>
+        public readonly double Volume;
         /// <summary>In C.</summary>
         public readonly double Mean, Coldest, Hottest;
         public readonly Double3 ColdestPoint;
@@ -29,11 +31,14 @@ namespace Cookin.Simulation
         /// <summary>Average over the outside.</summary>
         public readonly double Browning;
 
-        public double SteamLost => RawMass - Mass;
+        /// <summary>Water that has left as steam. Oil taken up does not hide it.</summary>
+        public double SteamLost => RawMass + Oil - Mass;
 
         public PieceReading(double mass, double rawMass, double mean, double coldest, double hottest, Double3 coldestPoint,
-            double starch, double firmness, double firmest, double browning)
+            double starch, double firmness, double firmest, double browning, double oil, double volume)
         {
+            Oil = oil;
+            Volume = volume;
             Mass = mass;
             RawMass = rawMass;
             Mean = mean;
@@ -46,12 +51,15 @@ namespace Cookin.Simulation
             Browning = browning;
         }
 
+        public PieceReading WithMoreOil(double more) =>
+            new PieceReading(Mass + more, RawMass, Mean, Coldest, Hottest, ColdestPoint, Starch, Firmness, Firmest, Browning, Oil + more, Volume);
+
         /// <summary>A piece that cooking has not touched.</summary>
         public static PieceReading Untouched(FoodPiece piece)
         {
             Condition condition = piece.Condition;
             double t = piece.MeanTemperature;
-            return new PieceReading(piece.Mass, piece.RawMass, t, t, t, piece.CentreOfMass, condition.Starch[0], condition.Firmness[0], condition.Firmness[0], condition.Browning[0]);
+            return new PieceReading(piece.Mass, piece.RawMass, t, t, t, piece.CentreOfMass, condition.Starch[0], condition.Firmness[0], condition.Firmness[0], condition.Browning[0], 0.0, piece.Volume);
         }
     }
 }

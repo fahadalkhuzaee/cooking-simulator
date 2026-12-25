@@ -18,7 +18,9 @@ namespace Cookin.Interaction
         Weight,
         WaterLost,
         Softness,
-        Browning
+        Browning,
+        Oil,
+        Volume
     }
 
     /// <summary>A thermometer pushed into the food. It stays at its spot in the food, also after cuts.</summary>
@@ -228,7 +230,8 @@ namespace Cookin.Interaction
                 if (track == null) pieces.Add(track = new PieceTrack { PieceId = piece.Food.Id, RawMass = piece.Food.RawMass });
                 if (!track.Track.Wants(clock)) continue;
                 PieceReading now = piece.Reading;
-                track.Track.Add(clock, now.Coldest, now.Mean, now.Mass * 1000.0, now.SteamLost / now.RawMass * 100.0, now.Firmness * 100.0, 100.0 * Doneness.Darkness(now.Browning));
+                track.Track.Add(clock, now.Coldest, now.Mean, now.Mass * 1000.0, now.SteamLost / now.RawMass * 100.0, now.Firmness * 100.0, 100.0 * Doneness.Darkness(now.Browning),
+                    100.0 * now.Oil / now.Mass, 100.0 * now.Volume / piece.Food.Volume);
             }
             foreach (Probe probe in probes)
             {
@@ -245,10 +248,10 @@ namespace Cookin.Interaction
         public void WriteTable(string path)
         {
             var text = new StringBuilder();
-            text.AppendLine("source,seconds,temperature_C,coldest_C,mean_C,mass_g,water_lost_percent_of_raw_mass,firmness_percent_of_raw,lightness_lost_percent");
+            text.AppendLine("source,seconds,temperature_C,coldest_C,mean_C,mass_g,water_lost_percent_of_raw_mass,firmness_percent_of_raw,lightness_lost_percent,oil_percent_of_mass,volume_percent_of_raw");
             foreach (Probe probe in probes)
                 for (int i = 0; i < probe.Track.Seconds.Count; i++)
-                    text.AppendLine($"thermometer {probe.Name} in piece {probe.PieceId},{Number(probe.Track.Seconds[i])},{Number(probe.Track.Values[0][i])},,,,,,");
+                    text.AppendLine($"thermometer {probe.Name} in piece {probe.PieceId},{Number(probe.Track.Seconds[i])},{Number(probe.Track.Values[0][i])},,,,,,,,");
             foreach (PieceTrack piece in pieces)
                 for (int i = 0; i < piece.Track.Seconds.Count; i++)
                     text.AppendLine($"piece {piece.PieceId},{Number(piece.Track.Seconds[i])},,{string.Join(",", piece.Track.Values.Select(v => Number(v[i])))}");

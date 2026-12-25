@@ -39,15 +39,17 @@ namespace Cookin.Rendering
             normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back }
         };
 
-        /// <summary>Draws the cut face. Directions are in the food's own frame.</summary>
+        /// <summary>Draws the cut face. The place and directions are those of the food as it is now, after shrinking.</summary>
         /// <param name="grid">The cooking food, or null when it is raw throughout.</param>
         public void Draw(PieceModel model, CookingGrid grid, Double3 through, Double3 right, Double3 up)
         {
             material.renderQueue = source.renderQueue;
             FoodPiece food = model.Food;
+            Squeeze squeeze = model.Shape;
             double left = double.MaxValue, bottom = double.MaxValue, width = double.MinValue, height = double.MinValue;
-            foreach (Double3 corner in model.Hull.Corners)
+            foreach (Double3 raw in model.Hull.Corners)
             {
+                Double3 corner = squeeze.Apply(raw);
                 double u = Double3.Dot(corner - through, right), v = Double3.Dot(corner - through, up);
                 left = Math.Min(left, u);
                 bottom = Math.Min(bottom, v);
@@ -68,16 +70,16 @@ namespace Cookin.Rendering
             Workers.For(0, ny, y =>
             {
                 for (int x = 0; x < nx; x++)
-                    shapeOut[x + nx * y] = food.Contains(through + right * (left + width * (x + 0.5) / nx) + up * (bottom + height * (y + 0.5) / ny)) ? byte.MaxValue : (byte)0;
+                    shapeOut[x + nx * y] = food.Contains(squeeze.Undo(through + right * (left + width * (x + 0.5) / nx) + up * (bottom + height * (y + 0.5) / ny))) ? byte.MaxValue : (byte)0;
             });
             ushort[] stateOut = statePixels;
-            CellReading raw = Raw(food);
+            CellReading untouched = Raw(food);
             Workers.For(0, sy, y =>
             {
                 for (int x = 0; x < sx; x++)
                 {
-                    CellReading here = raw;
-                    grid?.TryReadingAt(through + right * (left + width * (x + 0.5) / sx) + up * (bottom + height * (y + 0.5) / sy), out here);
+                    CellReading here = untouched;
+                    grid?.TryReadingAt(squeeze.Undo(through + right * (left + width * (x + 0.5) / sx) + up * (bottom + height * (y + 0.5) / sy)), out here);
                     Vector4 packed = FoodPalette.Pack(here);
                     for (int c = 0; c < 4; c++) stateOut[4 * (x + sx * y) + c] = Mathf.FloatToHalf(packed[c]);
                 }

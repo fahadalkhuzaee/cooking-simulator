@@ -72,7 +72,8 @@ namespace Cookin.Simulation
             CentreOfMass = sums.Centre;
             Solidity = sums.Solidity;
             WaterMass = RawMass * kind.Water.Value * MeanOf(condition.Water);
-            // Water loss is treated as even for balance. The shape does not shrink, so the food gets less dense.
+            OilMass = DryMass * (MeanOf(condition.Oil) + MeanOf(condition.Film));
+            // Water loss and oil are treated as even for balance, and the shape as the raw one.
             Inertia = sums.Inertia(Density);
         }
 
@@ -95,6 +96,7 @@ namespace Cookin.Simulation
             CentreOfMass = same.CentreOfMass;
             Solidity = same.Solidity;
             WaterMass = RawMass * Kind.Water.Value * MeanOf(condition.Water);
+            OilMass = DryMass * (MeanOf(condition.Oil) + MeanOf(condition.Film));
             Inertia = new double[same.Inertia.Length];
             for (int i = 0; i < Inertia.Length; i++) Inertia[i] = same.Inertia[i] * (Density / same.Density);
         }
@@ -108,22 +110,35 @@ namespace Cookin.Simulation
             return sum / SampleCount;
         }
 
+        double MeanOf(float[] values)
+        {
+            if (values.Length == 1) return values[0];
+            double sum = 0.0;
+            for (int i = 0; i < Cells.Length; i++)
+                if (Cells[i] != 0) sum += Separation.Count(Cells[i]) * (double)values[i];
+            return sum / SampleCount;
+        }
+
         /// <summary>Average over the piece's volume, in C.</summary>
         public double MeanTemperature => MeanOf(Condition.Temperature);
         /// <summary>True when cooking has not touched this piece yet.</summary>
         public bool IsRaw => Condition.IsUniform;
 
+        /// <summary>Of the food as it was raw. Drying makes the real piece smaller; see Squeeze.</summary>
         public double Volume => SampleCount * SampleVolume;
         /// <summary>What this much food weighed before any cooking.</summary>
         public double RawMass => Volume * Kind.Density.Value;
         public double DryMass => RawMass * (1.0 - Kind.Water.Value);
         public readonly double WaterMass;
+        /// <summary>Oil taken up while frying, inside and on the outside.</summary>
+        public readonly double OilMass;
         /// <summary>Calculated from what the piece is made of, so mass, volume and density can never disagree.</summary>
-        public double Mass => DryMass + WaterMass;
+        public double Mass => DryMass + WaterMass + OilMass;
+        /// <summary>Mass for each m3 the food had when raw.</summary>
         public double Density => Mass / Volume;
         public double WaterFraction => WaterMass / Mass;
         /// <summary>Water that has left as steam, over the piece's whole history.</summary>
-        public double SteamLost => RawMass - Mass;
+        public double SteamLost => RawMass - DryMass - WaterMass;
 
         public Box Bounds => new Box(
             new Double3(OffsetX, OffsetY, OffsetZ) * CellSize,

@@ -12,6 +12,9 @@ namespace Cookin.Simulation
         public readonly Double3[] Corners;
         /// <summary>Length, width and thickness in metres, as callipers would measure them.</summary>
         public readonly double Length, Width, Thickness;
+        /// <summary>The three square directions those were measured in. Through is the thin one.</summary>
+        internal readonly Double3 Along, Across, Through;
+        internal readonly double ExtentAlong, ExtentAcross;
 
         public PieceHull(FoodPiece piece, PieceSurface surface)
         {
@@ -37,7 +40,12 @@ namespace Cookin.Simulation
                 if (flat.Length > 0.01) around.Add(flat.Normalized);
             }
             Double3 narrow = Narrowest(around, out double width);
-            double length = Extent(Double3.Cross(thin, narrow));
+            Through = thin;
+            Across = narrow;
+            Along = Double3.Cross(thin, narrow);
+            double length = Extent(Along);
+            ExtentAlong = length;
+            ExtentAcross = width;
             Width = Math.Min(width, length);
             Length = Math.Max(width, length);
         }

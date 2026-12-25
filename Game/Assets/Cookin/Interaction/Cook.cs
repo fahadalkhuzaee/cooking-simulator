@@ -312,14 +312,14 @@ namespace Cookin.Interaction
             }
             if (!piece.IsOpen)
             {
-                Double3 along = SceneScale.ToFoodDirection(piece.transform.InverseTransformDirection(eye.ScreenPointToRay(pointer).direction));
+                Double3 along = piece.AlongInFood(eye.ScreenPointToRay(pointer).direction);
                 double depth = 0.0;
                 while (depth < 0.2 && piece.Food.Contains(point + along * (depth + 0.0005))) depth += 0.00025;
                 point += along * (0.5 * depth);
             }
             Select(piece);
             Probe probe = notebook.PushIn(piece, point);
-            hud.Say($"Thermometer {probe.Name} is in piece {piece.Food.Id}, {1000.0 * piece.Food.DepthOf(point):F1} mm below the nearest surface.");
+            hud.Say($"Thermometer {probe.Name} is in piece {piece.Food.Id}, {1000.0 * piece.Food.DepthOf(point) * piece.Scale:F1} mm below the nearest surface.");
         }
 
         void Measure(Vector2 pointer, bool overFood)
@@ -448,16 +448,14 @@ namespace Cookin.Interaction
                 }
             }
             normal.Normalize();
-            worktop.Cut(crossed.Select(piece => (piece, PlaneSurface.Through(
-                SceneScale.ToFood(piece.transform.InverseTransformPoint(through)),
-                SceneScale.ToFoodDirection(piece.transform.InverseTransformDirection(normal))))).ToList());
+            worktop.Cut(crossed.Select(piece => (piece, piece.BladeAt(through, normal))).ToList());
         }
 
         void Scoop(KitchenPiece piece, Double3 point, Vector2 pointer)
         {
             if (worktop.Busy) return;
             lastScoopAt = pointer;
-            worktop.Carve(piece, new SphereSurface(point, ScoopRadius * 0.001));
+            worktop.Carve(piece, new SphereSurface(point, ScoopRadius * 0.001 / piece.Scale));
         }
 
         void DragScoop(Vector2 pointer)
@@ -486,7 +484,7 @@ namespace Cookin.Interaction
             KitchenPiece piece = peeled;
             peeled = null;
             if (!piece || worktop.Busy) return;
-            PeelSurface blade = PeelStroke.Follow(piece.Food, peelFrom, peelFromNormal, peelTo, peelToNormal, out string refusal);
+            PeelSurface blade = PeelStroke.Follow(piece.Food, peelFrom, peelFromNormal, peelTo, peelToNormal, out string refusal, PeelStroke.Depth / piece.Scale);
             if (blade == null) hud.Say(refusal);
             else worktop.Carve(piece, blade);
         }

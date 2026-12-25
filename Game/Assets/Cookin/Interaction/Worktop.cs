@@ -24,7 +24,7 @@ namespace Cookin.Interaction
         const int UndoLimit = 100;
         const float KnifeGap = 0.7f * SceneScale.UnitsPerMillimetre;
         const float LostBelow = -150f * SceneScale.UnitsPerMillimetre;
-        const string SaveMark = "Cookin kitchen 2";
+        const string SaveMark = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
 
         [SerializeField] Cookery cookery;
         [SerializeField] Material skin;
@@ -45,7 +45,7 @@ namespace Cookin.Interaction
             public Made(FoodPiece food)
             {
                 Geometry = new PieceGeometry(food);
-                if (!food.IsRaw) Cooking = new PieceCooking(food, Geometry.Surface);
+                if (!food.IsRaw) Cooking = new PieceCooking(food, Geometry.Surface, Geometry.Hull);
             }
         }
 
@@ -93,8 +93,10 @@ namespace Cookin.Interaction
         public bool HasWork => changes.Count > 0 || pieces.Any(piece => piece.Cooking != null);
         public bool CanUndo => changes.Count > 0 && !Busy;
         public double TotalMass => pieces.Sum(piece => piece.Reading.Mass);
-        /// <summary>Water that has left the food here as steam. Together with the pieces it adds up to what was put in.</summary>
+        /// <summary>Water that has left the food here as steam. The pieces plus this, less their oil, add up to what was put in.</summary>
         public double SteamLost => pieces.Sum(piece => piece.Reading.SteamLost);
+        /// <summary>Oil the food here has taken up while frying.</summary>
+        public double OilTaken => pieces.Sum(piece => piece.Reading.Oil);
         public Story Story { get; private set; } = new Story();
         /// <summary>Mass of all the food ever brought in, which the pieces must always add up to.</summary>
         public double PutInMass { get; private set; }
@@ -217,6 +219,8 @@ namespace Cookin.Interaction
         {
             Pose pose = split.Piece.Pose;
             bool held = split.Piece.Held;
+            // Each new piece shrinks about its own middle, so it is put where that middle was in the piece it came from.
+            var middles = split.Kept.Concat(split.Removed).ToDictionary(made => made, made => split.Piece.ToWorld(made.Food.CentreOfMass));
             Remove(split.Piece, change);
 
             Vector3 apart = tool is PlaneSurface plane ? pose.rotation * SceneScale.Direction(plane.Normal) * KnifeGap : Vector3.zero;
@@ -228,6 +232,7 @@ namespace Cookin.Interaction
                 bool taken = Array.IndexOf(split.Removed, made) >= 0;
                 var place = new Pose(taken ? pose.position + apart : pose.position - apart, pose.rotation);
                 KitchenPiece placed = Add(made, place, held && made == main, change);
+                placed.Place(place.position + middles[made] - pose.position - pose.rotation * SceneScale.ToScene(made.Food.CentreOfMass), place.rotation);
                 if (made == main) mainPiece = placed;
                 if (carving && taken) PutInTray(placed);
             }
@@ -403,7 +408,9 @@ namespace Cookin.Interaction
                 {
                     using (var reader = new BinaryReader(File.OpenRead(path)))
                     {
-                        if (reader.ReadString() != SaveMark) return;
+                        string mark = reader.ReadString();
+                        if (mark != SaveMark && mark != MarkBeforeOil) return;
+                        bool withOil = mark == SaveMark;
                         id = reader.ReadInt32();
                         putIn = reader.ReadDouble();
                         clock = reader.ReadDouble();
@@ -414,10 +421,10 @@ namespace Cookin.Interaction
                             bool on = reader.ReadBoolean();
                             restoreStove += () => vessel.Restore(contents, liquid, temperature, target, on);
                         }
-                        story = Story.Read(reader);
+                        story = Story.Read(reader, withOil);
                         for (int left = reader.ReadInt32(); left > 0; left--)
                         {
-                            var made = new Made(PieceFile.Read(reader));
+                            var made = new Made(PieceFile.Read(reader, withOil));
                             var position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                             var rotation = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                             loaded.Add((made, new Pose(position, rotation), reader.ReadBoolean()));
@@ -608,8 +615,8 @@ namespace Cookin.Interaction
 
         public static PieceNote Note(KitchenPiece piece)
         {
-            PieceHull hull = piece.Model.Hull;
-            return new PieceNote { Id = piece.Food.Id, Mass = piece.Reading.Mass, Length = hull.Length, Width = hull.Width, Thickness = hull.Thickness };
+            PieceModel model = piece.Model;
+            return new PieceNote { Id = piece.Food.Id, Mass = piece.Reading.Mass, Length = model.Length, Width = model.Width, Thickness = model.Thickness, Oil = piece.Reading.Oil };
         }
 
         public static string Grams(double kilograms) => $"{kilograms * 1000.0:F2} g";

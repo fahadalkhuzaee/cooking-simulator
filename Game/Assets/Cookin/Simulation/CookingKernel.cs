@@ -15,7 +15,7 @@ namespace Cookin.Simulation
 
         public struct Grid
         {
-            public double* Now, Next, Moisture, NextMoisture, Dry, Conductivity, Drain, LinkSize, HeatFlow, WaterFlow, PatchFlow;
+            public double* Now, Next, Moisture, NextMoisture, Dry, Conductivity, Movement, Drain, LinkSize, HeatFlow, WaterFlow, PatchFlow, PatchArea;
             public float* Starch, Firmness, Browning;
             public int* FirstLink, LinkTo, FirstPatch;
             public CookingGrid.Patch* Patches;
@@ -23,11 +23,13 @@ namespace Cookin.Simulation
             public double* StarchLimit, StarchRate, FirmnessLimit, SofteningRate, BrowningRate, WaterMovement, BoilingAt, Activity;
             public CookingModel.Fixed Model;
             public byte Drying;
+            /// <summary>Volume of the whole piece as a share of its raw volume.</summary>
+            public double Kept;
         }
 
         public struct Totals
         {
-            public double LongestStep, Entered, SteamHeat, SteamMass;
+            public double LongestStep, Entered, SteamHeat, SteamMass, KeptMass;
         }
 
         static double AtTemperature(double* table, double celsius)
@@ -48,7 +50,15 @@ namespace Cookin.Simulation
         [BurstCompile(CompileSynchronously = true)]
         public static void Conduct(ref Grid g, int first, int end)
         {
-            for (int n = first; n < end; n++) g.Conductivity[n] = g.Model.Conductivity(g.Now[n], g.Moisture[n]);
+            // The grid keeps the size of the raw food. Dried cells are really thinner than that, though the food around them
+            // keeps them as wide as the whole piece, so heat and water have a shorter way through them.
+            double together = Math.Pow(g.Kept, 4.0 / 3.0);
+            for (int n = first; n < end; n++)
+            {
+                double kept = g.Model.VolumeKept(g.Moisture[n]);
+                g.Conductivity[n] = g.Model.Conductivity(g.Now[n], g.Moisture[n]) * together / kept;
+                g.Movement[n] = g.Drying != 0 ? AtTemperature(g.WaterMovement, g.Now[n]) * together / (kept * kept) : 0.0;
+            }
         }
 
         /// <summary>Works out how easily heat and water move between nodes, and how fast wet surfaces dry into the air.</summary>
@@ -59,7 +69,6 @@ namespace Cookin.Simulation
             for (int n = first; n < end; n++)
             {
                 double k = g.Conductivity[n], flow = 0.0, wetFlow = 0.0;
-                double movement = g.Drying != 0 ? AtTemperature(g.WaterMovement, g.Now[n]) : 0.0;
                 for (int i = g.FirstLink[n]; i < g.FirstLink[n + 1]; i++)
                 {
                     int other = g.LinkTo[i];
@@ -68,7 +77,7 @@ namespace Cookin.Simulation
                     g.HeatFlow[i] = g.LinkSize[i] * 2.0 * k * there / (k + there);
                     flow += g.HeatFlow[i];
                     if (g.Drying == 0) continue;
-                    g.WaterFlow[i] = g.LinkSize[i] * g.Model.DryDensity * 0.5 * (movement + AtTemperature(g.WaterMovement, g.Now[other]));
+                    g.WaterFlow[i] = g.LinkSize[i] * g.Model.DryDensity * 0.5 * (g.Movement[n] + g.Movement[other]);
                     wetFlow += g.WaterFlow[i];
                 }
 
@@ -76,7 +85,7 @@ namespace Cookin.Simulation
                 for (int i = g.FirstPatch[n]; i < g.FirstPatch[n + 1]; i++)
                 {
                     Exposure outside = g.Exposures[i];
-                    double area = g.Patches[i].Area, inner = k / g.Patches[i].Depth;
+                    double area = g.PatchArea[i], inner = k / g.Patches[i].Depth * g.Patches[i].Area / area;
                     g.PatchFlow[i] = area / (1.0 / outside.Transfer + 1.0 / inner);
                     flow += g.PatchFlow[i];
                     if (outside.Vapour >= 0.0 && g.Model.Cooks != 0)
@@ -181,12 +190,14 @@ namespace Cookin.Simulation
             totals.SteamMass += steamMass;
         }
 
-        /// <summary>Lets starch, firmness and colour change for this long at the present temperature.</summary>
+        /// <summary>Lets starch, firmness and colour change for this long at the present temperature, and adds up the volume left.</summary>
         [BurstCompile(CompileSynchronously = true)]
-        public static void Cook(ref Grid g, int first, int end, double seconds)
+        public static void Cook(ref Grid g, int first, int end, double seconds, ref Totals totals)
         {
+            double left = 0.0;
             for (int n = first; n < end; n++)
             {
+                left += g.Dry[n] * g.Model.VolumeKept(g.Moisture[n]);
                 double here = g.Now[n];
                 if (here > CookingData.ColdestChange)
                 {
@@ -203,7 +214,7 @@ namespace Cookin.Simulation
                 for (int i = g.FirstPatch[n]; i < g.FirstPatch[n + 1]; i++)
                 {
                     Exposure outside = g.Exposures[i];
-                    double patch = g.Patches[i].Area;
+                    double patch = g.PatchArea[i];
                     double surface = outside.Temperature - g.PatchFlow[i] * (outside.Temperature - here) / (patch * outside.Transfer);
                     if (surface > CookingData.ColdestBrowning) rate += patch * AtTemperature(g.BrowningRate, surface);
                     area += patch;
@@ -212,6 +223,7 @@ namespace Cookin.Simulation
                 else if (here > CookingData.ColdestBrowning) rate = AtTemperature(g.BrowningRate, here);
                 g.Browning[n] += (float)(seconds * rate);
             }
+            totals.KeptMass = left;
         }
     }
 }

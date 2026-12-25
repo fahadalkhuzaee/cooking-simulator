@@ -169,7 +169,7 @@
 }
 
 .compare {
-    width: 740px;
+    width: 884px;
     margin-top: 10px;
     padding: 12px 14px;
     background-color: var(--paper);
@@ -201,11 +201,11 @@
 }
 
 .cell-name {
-    width: 82px;
+    width: 76px;
 }
 
 .cell {
-    width: 84px;
+    width: 76px;
     -unity-text-align: middle-right;
 }
 

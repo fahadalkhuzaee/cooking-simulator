@@ -13,7 +13,7 @@ namespace Cookin.Simulation
         const double RayHeight = 0.040;
 
         /// <summary>Returns null, with a reason, when the drag cannot be followed.</summary>
-        public static PeelSurface Follow(FoodPiece piece, Double3 from, Double3 fromNormal, Double3 to, Double3 toNormal, out string refusal)
+        public static PeelSurface Follow(FoodPiece piece, Double3 from, Double3 fromNormal, Double3 to, Double3 toNormal, out string refusal, double depth = Depth)
         {
             Double3 path = to - from;
             double length = path.Length;
@@ -34,7 +34,7 @@ namespace Cookin.Simulation
             {
                 Double3 above = from + along * (length * i / last) + outward * RayHeight;
                 if (piece.Raycast(above, outward * -1.0, out Double3 hit, out _)) height = Double3.Dot(hit - from, outward);
-                heights[i] = height + (i == 0 || i == last ? LiftAtEnds : -Depth);
+                heights[i] = height + (i == 0 || i == last ? LiftAtEnds : -depth);
             }
             refusal = null;
             return new PeelSurface(from, along, outward, length, HalfBlade, heights);

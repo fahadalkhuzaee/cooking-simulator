@@ -12,6 +12,8 @@ namespace Cookin.Simulation
     {
         public int Id;
         public double Mass, Length, Width, Thickness;
+        /// <summary>Part of the mass that is cooking oil.</summary>
+        public double Oil;
     }
 
     public enum StepKind
@@ -92,18 +94,19 @@ namespace Cookin.Simulation
                 foreach (PieceNote piece in step.Pieces)
                 {
                     w.Write(piece.Id);
-                    foreach (double value in new[] { piece.Mass, piece.Length, piece.Width, piece.Thickness }) w.Write(value);
+                    foreach (double value in new[] { piece.Mass, piece.Length, piece.Width, piece.Thickness, piece.Oil }) w.Write(value);
                 }
                 w.Write((byte)step.Spot);
                 w.Write((byte)step.Contents);
                 w.Write(step.MediumAtStart);
                 w.Write(step.Medium);
                 PieceReading a = step.After;
-                foreach (double value in new[] { a.Mass, a.RawMass, a.Mean, a.Coldest, a.Hottest, a.Starch, a.Firmness, a.Firmest, a.Browning }) w.Write(value);
+                foreach (double value in new[] { a.Mass, a.RawMass, a.Mean, a.Coldest, a.Hottest, a.Starch, a.Firmness, a.Firmest, a.Browning, a.Oil, a.Volume }) w.Write(value);
             }
         }
 
-        public static Story Read(BinaryReader r)
+        /// <param name="withOil">False for files made before food could take up oil.</param>
+        public static Story Read(BinaryReader r, bool withOil = true)
         {
             var story = new Story { next = r.ReadInt32() };
             for (int left = r.ReadInt32(); left > 0; left--)
@@ -111,13 +114,13 @@ namespace Cookin.Simulation
                 var step = new Step { Number = r.ReadInt32(), Kind = (StepKind)r.ReadByte(), Start = r.ReadDouble(), End = r.ReadDouble(), Text = r.ReadString(), Removed = r.ReadDouble() };
                 step.Pieces = new PieceNote[r.ReadInt32()];
                 for (int i = 0; i < step.Pieces.Length; i++)
-                    step.Pieces[i] = new PieceNote { Id = r.ReadInt32(), Mass = r.ReadDouble(), Length = r.ReadDouble(), Width = r.ReadDouble(), Thickness = r.ReadDouble() };
+                    step.Pieces[i] = new PieceNote { Id = r.ReadInt32(), Mass = r.ReadDouble(), Length = r.ReadDouble(), Width = r.ReadDouble(), Thickness = r.ReadDouble(), Oil = withOil ? r.ReadDouble() : 0.0 };
                 step.Spot = (Spot)r.ReadByte();
                 step.Contents = (Contents)r.ReadByte();
                 step.MediumAtStart = r.ReadDouble();
                 step.Medium = r.ReadDouble();
                 step.After = new PieceReading(r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), default,
-                    r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble());
+                    r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), withOil ? r.ReadDouble() : 0.0, withOil ? r.ReadDouble() : 0.0);
                 story.steps.Add(step);
             }
             return story;
@@ -204,8 +207,10 @@ namespace Cookin.Simulation
             else where = first.Contents == Contents.Oil ? "in deep oil" : "in water";
             string start = first.MediumAtStart < medium - 15.0 ? $"starting at {first.MediumAtStart:F0} °C and averaging {medium:F0} °C" : $"at {medium:F0} °C";
             string text = $"Cook {Count(pieces.Count, "piece")} ({Grams(before)}) {where} {start} for {Duration(minutes)}.";
+            double oil = pieces.Sum(s => s.After.Oil - s.Pieces[0].Oil), steam = before - after + oil;
             text += $" The coldest point reaches {pieces.Min(s => s.After.Coldest):F0} °C";
-            text += before - after > 0.02 * before ? $" and {Grams(before - after)} of water leaves as steam." : ".";
+            text += steam > 0.02 * before ? $" and {Grams(steam)} of water leaves as steam." : ".";
+            if (oil > 0.002 * before) text += $" {Grams(oil)} of oil comes out with {(pieces.Count == 1 ? "it" : "them")}.";
             return text;
         }
 
@@ -216,7 +221,9 @@ namespace Cookin.Simulation
             if (cooked.Count == 0) return null;
             double mass = cooked.Sum(s => s.After.Mass);
             double firmness = cooked.Sum(s => s.After.Firmness * s.After.Mass) / mass, browning = cooked.Sum(s => s.After.Browning * s.After.Mass) / mass;
-            return $"You get {Grams(mass)} of potato: {Doneness.Softness(firmness)}, {Doneness.Colour(browning)}.";
+            double oil = cooked.Sum(s => s.After.Oil);
+            string fat = oil > 0.002 * mass ? $", {Grams(oil)} of it oil" : "";
+            return $"You get {Grams(mass)} of potato{fat}: {Doneness.Softness(firmness)}, {Doneness.Colour(browning)}.";
         }
 
         static string Count(int number, string thing) => $"{number.ToString(CultureInfo.InvariantCulture)} {thing}{(number == 1 ? "" : "s")}";

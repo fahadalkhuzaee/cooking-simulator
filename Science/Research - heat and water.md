@@ -22,7 +22,7 @@ wb = share of total mass, db = kg water per kg dry matter.
 - 3.93-8.63e-10 at 40-60 C, shrinkage included: Rahman & Kumar 2011, Int J Food Eng 7(1). AB.
 - 3.0-6.2e-10 at 51 C: CALC from raw drying curves of Boutelba 2018, Data in Brief 18:1567. FT.
 - Activation energy about 24-34 kJ/mol (Bakal 2010; CALC).
-- **Chosen (estimated blend):** D = 6e-10 exp(-(27000/R)(1/T - 1/323.15)). Uncertain by about a factor of 2.
+- **Chosen before food could shrink (now 4e-10, see `Research - shrinking and oil.md`):** D = 6e-10 exp(-(27000/R)(1/T - 1/323.15)). Uncertain by about a factor of 2.
 
 ## Crust
 

@@ -109,7 +109,7 @@ namespace Cookin.Tests
                 story.Add(new Step
                 {
                     Kind = StepKind.Heat, Start = 60 + piece.Id, End = 960 + piece.Id, Spot = Spot.Pot, Contents = Contents.Water, MediumAtStart = 100, Medium = 99.6,
-                    Pieces = new[] { piece }, After = new PieceReading(piece.Mass, piece.Mass, 98, 94, 100, default, 1, 0.1, 0.2, 0)
+                    Pieces = new[] { piece }, After = new PieceReading(piece.Mass, piece.Mass, 98, 94, 100, default, 1, 0.1, 0.2, 0, 0, 1e-5)
                 });
             string recipe = story.Recipe();
             TestContext.WriteLine(recipe);

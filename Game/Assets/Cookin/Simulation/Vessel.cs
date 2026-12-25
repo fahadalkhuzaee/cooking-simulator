@@ -106,6 +106,13 @@ namespace Cookin.Simulation
             SteamRate = steam / seconds;
         }
 
+        /// <summary>Food leaving the oil takes some along; food going back in returns what still clings to it.</summary>
+        /// <param name="kilograms">Negative when it returns.</param>
+        public void GiveOil(double kilograms)
+        {
+            if (Contents == Contents.Oil) LiquidMass = Math.Max(LiquidMass - kilograms, 0.0);
+        }
+
         /// <summary>Puts back a saved state.</summary>
         public void Restore(Contents contents, double liquidMass, double temperature, double target, bool isOn)
         {

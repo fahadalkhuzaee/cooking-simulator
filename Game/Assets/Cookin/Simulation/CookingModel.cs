@@ -24,11 +24,23 @@ namespace Cookin.Simulation
             public double Boiling;
             /// <summary>Water per kg of dry matter when raw.</summary>
             public double RawMoisture;
-            /// <summary>Dry matter in each cubic metre of food, which stays the same because the food does not shrink.</summary>
+            /// <summary>Dry matter in each cubic metre of raw food.</summary>
             public double DryDensity;
             public double SoftestFirmness;
+            /// <summary>Share of raw food's volume that is water, and the share of that water at which food stops shrinking.</summary>
+            public double WaterVolume, StiffAt;
             /// <summary>Zero for test materials that only conduct heat.</summary>
             public byte Cooks;
+
+            /// <summary>Volume left of food that has dried this far, as a share of its raw volume. Moisture is in kg per kg of dry matter.</summary>
+            public double VolumeKept(double moisture)
+            {
+                double left = Math.Max(moisture / RawMoisture, StiffAt);
+                return 1.0 - WaterVolume * Math.Max(1.0 - left, 0.0);
+            }
+
+            /// <summary>Empty space that drying has left in the food, as a share of its raw volume.</summary>
+            public double Pores(double moisture) => WaterVolume * Math.Max(StiffAt - moisture / RawMoisture, 0.0);
 
             public double Conductivity(double celsius, double moisture)
             {
@@ -48,6 +60,7 @@ namespace Cookin.Simulation
             values.LatentHeat = Water.LatentHeat.Value;
             values.Boiling = Water.BoilingPoint.Value;
             values.SoftestFirmness = CookingData.SoftestFirmness.Value;
+            values.StiffAt = CookingData.StiffAt.Value;
             Values = values;
             StarchLimit = Tabulate(CookingData.StarchLimit);
             FirmnessLimit = Tabulate(CookingData.FirmnessLimit);
@@ -89,6 +102,7 @@ namespace Cookin.Simulation
                 CrustConductivity = CookingData.CrustConductivity.Value,
                 DryDensity = kind.Density.Value * dry,
                 RawMoisture = water / dry,
+                WaterVolume = water * kind.Density.Value / Water.CoolDensity.Value,
                 DryHeat = RawPotato.DryHeat.Value,
                 Cooks = 1
             });

@@ -144,7 +144,7 @@ namespace Cookin.Interaction
                 Placement place = piece.Placement;
                 Spot spot = SpotOf(piece);
                 Track(piece, spot);
-                if (spot == Spot.Pot) sunk += piece.Food.Volume * piece.Sunk;
+                if (spot == Spot.Pot) sunk += piece.Reading.Volume * piece.Sunk;
                 bool heating = spot != Spot.Air && VesselAt(spot).Temperature > CoolEnough;
                 bool cooling = piece.Cooking != null && piece.Reading.Hottest > CoolEnough;
                 bool unknown = piece.Cooking == null && !piece.Food.IsRaw;
@@ -165,7 +165,7 @@ namespace Cookin.Interaction
         /// <summary>Runs on a background thread.</summary>
         void Work(List<Job> work, double seconds, double potLevel)
         {
-            Workers.ForEach(work, job => job.Cooking ??= new PieceCooking(job.Model.Food, job.Model.Surface));
+            Workers.ForEach(work, job => job.Cooking ??= new PieceCooking(job.Model.Food, job.Model.Surface, job.Model.Hull));
             int stretches = (int)Math.Ceiling(seconds / Stretch);
             for (int i = 0; i < stretches; i++)
             {
@@ -176,6 +176,7 @@ namespace Cookin.Interaction
                 {
                     if (job.Spot == Spot.Pot) potHeat += job.Heat;
                     if (job.Spot == Spot.Pan) panHeat += job.Heat;
+                    if (job.Cooking.OilTaken != 0.0) job.Cooking.Fryer?.GiveOil(job.Cooking.OilTaken);
                 }
                 Kitchen.Pot.Advance(step, potHeat);
                 Kitchen.Pan.Advance(step, panHeat);
@@ -242,7 +243,7 @@ namespace Cookin.Interaction
             Step step = visit.Step;
             step.End = Clock;
             step.Medium = visit.MediumTimesSeconds / seconds;
-            step.After = piece.Reading;
+            step.After = piece.Cooking?.LiftedOut ?? piece.Reading;
             return step.Medium < 45.0 ? null : step;
         }
 
@@ -269,7 +270,7 @@ namespace Cookin.Interaction
             Vessel pot = Kitchen.Pot;
             bool liquid = pot.Contents != Contents.Nothing && pot.LiquidMass > 0.0;
             double sunk = 0.0;
-            foreach (KitchenPiece piece in worktop.Pieces) sunk += piece.Food.Volume * piece.Sunk;
+            foreach (KitchenPiece piece in worktop.Pieces) sunk += piece.Reading.Volume * piece.Sunk;
             float surface = potFloor.y + (float)pot.Level(sunk) * SceneScale.UnitsPerMetre, churn = Churn;
             foreach (KitchenPiece piece in worktop.Pieces)
             {

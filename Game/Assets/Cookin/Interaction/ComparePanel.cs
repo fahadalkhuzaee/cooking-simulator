@@ -14,7 +14,7 @@ namespace Cookin.Interaction
         static readonly (string name, string unit, float low, float high)[] Kinds =
         {
             ("Coldest", "°C", 0f, 100f), ("Average", "°C", 0f, 100f), ("Weight", "g", 0f, 10f),
-            ("Water lost", "%", 0f, 10f), ("Firmness", "%", 0f, 100f), ("Browning", "%", 0f, 20f)
+            ("Water lost", "%", 0f, 10f), ("Firmness", "%", 0f, 100f), ("Browning", "%", 0f, 20f), ("Oil", "%", 0f, 5f), ("Volume", "%", 50f, 100f)
         };
 
         readonly Worktop worktop;
@@ -39,7 +39,7 @@ namespace Cookin.Interaction
             this.notebook = notebook;
             table = root.Q("table");
             note = root.Q<Label>("graph-note");
-            graph = new GraphView(root.Q("graph"), note);
+            graph = new GraphView(root.Q("graph"));
             VisualElement bar = root.Q("graph-kinds");
             kinds = new Button[Kinds.Length + 1];
             for (int i = -1; i < Kinds.Length; i++)
@@ -54,7 +54,7 @@ namespace Cookin.Interaction
                 bar.Add(button);
                 kinds[i + 1] = button;
             }
-            string[] heads = { "", "Weight", "Coldest", "Average", "Water lost", "Inside", "Outside" };
+            string[] heads = { "", "Weight", "Coldest", "Average", "Water lost", "Oil", "Volume", "Inside", "Outside" };
             AddRow("table-head");
             for (int i = 0; i < heads.Length; i++) rows[0][i].text = heads[i];
             for (int i = 0; i < MostRows; i++) AddRow("table-row");
@@ -68,11 +68,11 @@ namespace Cookin.Interaction
             chip.AddToClassList("chip");
             row.Add(chip);
             chips.Add(chip);
-            var cells = new Label[7];
+            var cells = new Label[9];
             for (int i = 0; i < cells.Length; i++)
             {
                 cells[i] = new Label();
-                cells[i].AddToClassList(i == 0 ? "cell-name" : i < 5 ? "cell" : "cell-word");
+                cells[i].AddToClassList(i == 0 ? "cell-name" : i < 7 ? "cell" : "cell-word");
                 row.Add(cells[i]);
             }
             table.Add(row);
@@ -105,8 +105,10 @@ namespace Cookin.Interaction
                 row[2].text = $"{now.Coldest:F1} °C";
                 row[3].text = $"{now.Mean:F1} °C";
                 row[4].text = $"{now.SteamLost / now.RawMass * 100.0:F1} %";
-                row[5].text = Doneness.Softness(now.Firmness);
-                row[6].text = Doneness.Colour(now.Browning);
+                row[5].text = $"{now.Oil / now.Mass * 100.0:F1} %";
+                row[6].text = $"{now.Volume / piece.Food.Volume * 100.0:F0} %";
+                row[7].text = Doneness.Softness(now.Firmness);
+                row[8].text = Doneness.Colour(now.Browning);
             }
             for (int i = 0; i < kinds.Length; i++) kinds[i].EnableInClassList("chosen", i - 1 == Kind);
             if (Time.unscaledTime - drawnAt > 0.25f)

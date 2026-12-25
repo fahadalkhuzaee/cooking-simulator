@@ -8,10 +8,13 @@ namespace Cookin.Simulation
     {
         public readonly Double3 Position;
         readonly Double3 right, up, forward;
+        readonly Squeeze squeeze;
 
         /// <param name="x">Turn, as a unit quaternion.</param>
-        public Placement(Double3 position, double x, double y, double z, double w)
+        /// <param name="squeeze">How far the food has shrunk.</param>
+        public Placement(Double3 position, double x, double y, double z, double w, Squeeze squeeze = default)
         {
+            this.squeeze = squeeze;
             Position = position;
             right = new Double3(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + w * z), 2.0 * (x * z - w * y));
             up = new Double3(2.0 * (x * y - w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + w * x));
@@ -19,7 +22,8 @@ namespace Cookin.Simulation
         }
 
         public Double3 Turn(Double3 direction) => right * direction.X + up * direction.Y + forward * direction.Z;
-        public Double3 ToKitchen(Double3 point) => Position + Turn(point);
+        /// <summary>From the raw food's own coordinates to where that spot is now.</summary>
+        public Double3 ToKitchen(Double3 point) => Position + Turn(squeeze.Apply(point));
     }
 
     public enum Spot
@@ -93,7 +97,7 @@ namespace Cookin.Simulation
         {
             if (Pot.Contents == Contents.Water)
                 return new Exposure(Pot.Temperature, Pot.IsBoiling ? KitchenData.BoilingWaterTransfer.Value : KitchenData.HotWaterTransfer(Pot.Temperature));
-            return new Exposure(Pot.Temperature, OilTransfer(steamFlux));
+            return Exposure.Oil(Pot.Temperature, OilTransfer(steamFlux));
         }
 
         static double OilTransfer(double steamFlux)
@@ -113,9 +117,10 @@ namespace Cookin.Simulation
                 double throughOil = Math.Min(still, oilDepth) / KitchenData.OilConductivity.Value;
                 double throughAir = Math.Max(still - oilDepth, 0.0) / KitchenData.AirConductivity.Value;
                 // Steam pushes its way out from under the food, so nothing dries into this gap below boiling.
-                return new Exposure(Pan.Temperature, 1.0 / (1.0 / contact + throughOil + throughAir));
+                double transfer = 1.0 / (1.0 / contact + throughOil + throughAir);
+                return oilDepth > 0.0 && gap < Math.Max(oilDepth, ContactGap) ? Exposure.Oil(Pan.Temperature, transfer) : new Exposure(Pan.Temperature, transfer);
             }
-            if (gap < oilDepth) return new Exposure(Pan.Temperature, OilTransfer(steamFlux));
+            if (gap < oilDepth) return Exposure.Oil(Pan.Temperature, OilTransfer(steamFlux));
             // The air just above a pan is warmer than the room, fading with height.
             double warmth = 0.35 * Math.Exp(-gap / 0.02);
             return new Exposure(room + warmth * (Pan.Temperature - room), airTransfer, roomVapour, convection);

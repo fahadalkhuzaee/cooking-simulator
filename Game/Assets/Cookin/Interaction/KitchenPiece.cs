@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace Cookin.Interaction
 {
-    /// <summary>A piece of food in the kitchen. Its transform places the original food's own coordinates in the scene.</summary>
+    /// <summary>A piece of food in the kitchen. Its transform places the food's own frame in the scene. Points in the food are given as they were when it was raw; ToWorld and ToFood allow for shrinking.</summary>
     [RequireComponent(typeof(Rigidbody), typeof(MeshCollider), typeof(MeshRenderer))]
     public sealed class KitchenPiece : MonoBehaviour
     {
@@ -19,6 +19,7 @@ namespace Cookin.Interaction
         MaterialPropertyBlock look;
         PieceSlice slice;
         Vector3[] floatPoints;
+        Double3[] spread;
         Vector3 rawInertia;
         Vector4 slicePlane;
 
@@ -32,7 +33,7 @@ namespace Cookin.Interaction
         public Bounds Bounds => view.bounds;
         public Vector3 CentreOfMass => transform.TransformPoint(SceneScale.ToScene(Food.CentreOfMass));
         public Pose Pose => new Pose(transform.position, transform.rotation);
-        public Placement Placement => SceneScale.PlacementOf(transform.position, transform.rotation);
+        public Placement Placement => SceneScale.PlacementOf(transform.position, transform.rotation, Model.Shape);
         /// <summary>Share of the piece under the surface of a liquid.</summary>
         public float Sunk { get; private set; }
         /// <summary>Speed at which it last hit something, in real metres per second. Reading it clears it.</summary>
@@ -81,15 +82,20 @@ namespace Cookin.Interaction
         void Weigh(double kilograms)
         {
             body.mass = (float)kilograms * PhysicsMassPerKilogram;
-            body.inertiaTensor = rawInertia * ((float)kilograms * PhysicsMassPerKilogram * SceneScale.UnitsPerMetre * SceneScale.UnitsPerMetre);
+            body.inertiaTensor = rawInertia * ((float)(Model.Shape.Scale * Model.Shape.Scale) * (float)kilograms * PhysicsMassPerKilogram * SceneScale.UnitsPerMetre * SceneScale.UnitsPerMetre);
         }
 
         /// <summary>Spreads a few points evenly through the food. Each stands for an equal share of its volume when it floats.</summary>
         void FindFloatPoints()
         {
             floatPoints = new Vector3[FloatPoints];
-            Double3[] spread = Food.SpreadPoints(FloatPoints);
-            for (int i = 0; i < FloatPoints; i++) floatPoints[i] = SceneScale.ToScene(spread[i]);
+            spread = Food.SpreadPoints(FloatPoints);
+            PlaceFloatPoints();
+        }
+
+        void PlaceFloatPoints()
+        {
+            for (int i = 0; i < FloatPoints; i++) floatPoints[i] = SceneScale.ToScene(Model.Shape.Apply(spread[i]));
         }
 
         /// <summary>A held piece stays where it is put, as if in the cook's other hand.</summary>
@@ -132,24 +138,32 @@ namespace Cookin.Interaction
                 if (above > 0f && fall > 1e-4f)
                 {
                     start = ray.GetPoint(above / fall);
-                    point = SceneScale.ToFood(transform.InverseTransformPoint(start));
+                    point = ToFood(start);
                     normal = ToFoodDirection(facing);
                     if (Food.Contains(point)) return true;
                 }
             }
-            return Food.Raycast(SceneScale.ToFood(transform.InverseTransformPoint(start)), ToFoodDirection(ray.direction), out point, out normal);
+            return Food.Raycast(ToFood(start), AlongInFood(ray.direction), out point, out normal);
         }
 
         /// <summary>The state of the food at a point on or just under its surface.</summary>
         public CellReading At(Double3 point, Double3 normal)
         {
-            if (Cooking == null) return new CellReading(Reading.Mean, Reading.Mass / Reading.RawMass, Reading.Starch, Reading.Firmness, Reading.Browning);
+            if (Cooking == null) return new CellReading(Reading.Mean, 1.0 - Reading.SteamLost / Reading.RawMass, Reading.Starch, Reading.Firmness, Reading.Browning);
             return slice != null ? Cooking.Grid.ReadingAt(point) : Cooking.Grid.ReadingOf(Cooking.Grid.NodeUnder(point, normal));
         }
 
         public bool IsOpen => slice != null;
 
-        public Vector3 ToWorld(Double3 point) => transform.TransformPoint(SceneScale.ToScene(point));
+        public Vector3 ToWorld(Double3 point) => transform.TransformPoint(SceneScale.ToScene(Model.Shape.Apply(point)));
+        /// <summary>The spot in the raw food that is now at this place in the scene.</summary>
+        public Double3 ToFood(Vector3 world) => Model.Shape.Undo(SceneScale.ToFood(transform.InverseTransformPoint(world)));
+        /// <summary>A direction in the scene as a line through the raw food would follow it.</summary>
+        public Double3 AlongInFood(Vector3 direction) => Model.Shape.UndoDirection(ToFoodDirection(direction)).Normalized;
+        /// <summary>A flat cut through the scene, as the raw food sees it.</summary>
+        public PlaneSurface BladeAt(Vector3 through, Vector3 normal) => PlaneSurface.Through(ToFood(through), Model.Shape.ApplyDirection(ToFoodDirection(normal)).Normalized);
+        /// <summary>How much smaller than raw any one length is now, as a share.</summary>
+        public double Scale => Model.Shape.Scale;
         Double3 ToFoodDirection(Vector3 direction) => SceneScale.ToFoodDirection(transform.InverseTransformDirection(direction));
 
         public void Highlight(bool on)
@@ -164,6 +178,13 @@ namespace Cookin.Interaction
             Cooking = cooking;
             Model.Reading = cooking.Reading;
             Model.Paint(cooking.Look);
+            if (Model.Reshape(cooking.Grid.Shape))
+            {
+                var hull = GetComponent<MeshCollider>();
+                hull.sharedMesh = null;
+                hull.sharedMesh = Model.Collision;
+                PlaceFloatPoints();
+            }
             Weigh(Reading.Mass);
         }
 
@@ -184,7 +205,7 @@ namespace Cookin.Interaction
             double near = double.MaxValue, far = double.MinValue;
             foreach (Double3 corner in Model.Hull.Corners)
             {
-                double at = Double3.Dot(corner - Food.CentreOfMass, inward);
+                double at = Double3.Dot(Model.Shape.Apply(corner) - Food.CentreOfMass, inward);
                 near = System.Math.Min(near, at);
                 far = System.Math.Max(far, at);
             }
@@ -194,7 +215,7 @@ namespace Cookin.Interaction
 
             // The shader hides what lies on the viewer's side of the plane.
             Vector3 facing = -away;
-            slicePlane = new Vector4(facing.x, facing.y, facing.z, Vector3.Dot(facing, ToWorld(through)));
+            slicePlane = new Vector4(facing.x, facing.y, facing.z, Vector3.Dot(facing, transform.TransformPoint(SceneScale.ToScene(through))));
             look.SetVector(SlicePlane, slicePlane);
             view.SetPropertyBlock(look);
         }
@@ -232,7 +253,7 @@ namespace Cookin.Interaction
             body.linearDamping = 3.5f * Sunk;
             body.angularDamping = AirTurning + 3f * Sunk;
             if (under == 0) return;
-            float displaced = (float)Food.Volume * density * PhysicsMassPerKilogram * Sunk;
+            float displaced = (float)Reading.Volume * density * PhysicsMassPerKilogram * Sunk;
             Vector3 push = -Physics.gravity * displaced;
             if (churn > 0f) push += Random.insideUnitSphere * (body.mass * Physics.gravity.magnitude * 0.35f * churn);
             body.AddForceAtPosition(push, middle / under);

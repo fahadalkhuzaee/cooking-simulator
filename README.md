@@ -14,13 +14,13 @@ A cooking simulation tool where the result comes from physics, not from a script
 ## What it does
 
 - **Cut, scoop and peel** freely. Weight is counted exactly, so nothing appears or disappears.
-- **Cook** in water or oil, in a pot or a pan. Heat, water loss, crust, softening and browning are calculated through the food on a 1 mm grid.
+- **Cook** in water or oil, in a pot or a pan. Heat, water loss, shrinking, oil uptake, crust, softening and browning are calculated through the food on a 1 mm grid.
 - **Measure** with a heat view, a look inside, up to four thermometers, a comparison table and graphs.
 - **Repeat** six ready-made experiments, such as equal weights in three shapes.
 
 ## How accurate is it?
 
-Boiled cubes became tender within 3% of published times. Other comparisons are worse: thin slices in oil dry much too slowly, for example. All comparisons, including the misses, are in [Science/Validation.md](Science/Validation.md). The research notes behind the numbers are in the same folder.
+Boiled cubes became tender within 3% of published times. Other comparisons are worse: thin slices in oil dry much too slowly and small pieces shrink too little, for example. Simulated oil is good to about a factor of two, because the published studies differ that much. All comparisons, including the misses, are in [Science/Validation.md](Science/Validation.md). The research notes behind the numbers are in the same folder.
 
 For now it only simulates potato, and it does not predict taste. More foods and more ways of cooking are planned, one step at a time.
 

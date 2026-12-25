@@ -32,11 +32,31 @@ namespace Cookin.Simulation
         /// Fitted to one number: 10 mm factory fries turning golden after 5.84 min at 175 to 180 C. Thin slices of a sugary
         /// potato (Abduh 2021, doi 10.3390/foods10102307) brown four times as fast; sugar makes the difference.
         /// </summary>
-        public static PhysicalValue BrowningAt150 => new PhysicalValue(2.3e-4, "1/s", "Fitted to Schuten 2004, WUR report 023, Table 3", "150 C surface", DataStatus.Estimated);
+        public static PhysicalValue BrowningAt150 => new PhysicalValue(2.5e-4, "1/s", "Fitted to Schuten 2004, WUR report 023, Table 3", "150 C surface", DataStatus.Estimated);
         public static PhysicalValue BrowningEnergy => new PhysicalValue(94850.0, "J/mol", "Sahin 2000, Eur Food Res Technol 211:165-168, abstract", "150 to 180 C oil", DataStatus.Literature);
 
-        public static PhysicalValue WaterMovementAt50 => new PhysicalValue(6e-10, "m2/s", "Blend of drying studies, see Science folder", "50 C, good to about a factor of 2", DataStatus.Estimated);
+        public static PhysicalValue WaterMovementAt50 => new PhysicalValue(4e-10, "m2/s", "Low end of Rahman & Kumar 2011 (3.9 to 8.6e-10, shrinkage included), fitted to the drying slab, see Science folder", "50 C, good to about a factor of 2", DataStatus.Estimated);
         public static PhysicalValue WaterMovementEnergy => new PhysicalValue(27000.0, "J/mol", "Blend of drying studies, see Science folder", "40 to 70 C, extrapolated above", DataStatus.Estimated);
+
+        /// <summary>
+        /// Drying food first shrinks by the volume of the water it loses. Once this little is left it is stiff, keeps its size,
+        /// and further water leaves empty pores behind.
+        /// </summary>
+        public static PhysicalValue StiffAt => new PhysicalValue(0.45, "share of raw water", "Fitted to the size and pores of fried slices, Zheng 2020; air drying stiffens later (Nowak 1998, 0.1), see Science folder", "studies disagree widely", DataStatus.Estimated);
+        /// <summary>Oil that stays on the food when it is lifted out.</summary>
+        public static PhysicalValue ClingingOil => new PhysicalValue(0.07, "kg/m2", "Fitted to the typical total of six frying studies, see Science folder", "fries and slices, 150 to 190 C", DataStatus.Estimated);
+        /// <summary>Steam streaming out keeps most oil out of the pores while food fries.</summary>
+        public static PhysicalValue PoresFilledWhileFrying => new PhysicalValue(0.07, "share of pores", "Fitted to the oil taken in while frying, Jia 2017 (37% of the total), and to METU 2015", "food in hot oil", DataStatus.Estimated);
+
+        /// <summary>
+        /// Share of the pores that oil can fill. Steam holds them open until it cools and turns back to water, and the
+        /// near-vacuum that leaves behind draws in whatever is on the outside.
+        /// </summary>
+        public static double PoresOpenToOil(double celsius)
+        {
+            double always = PoresFilledWhileFrying.Value;
+            return always + (1.0 - always) * Math.Max(0.0, 1.0 - Water.SteamPressure(Math.Min(celsius, 100.0)) / Water.SteamPressure(100.0));
+        }
 
         static double Arrhenius(PhysicalValue rate, double at, PhysicalValue energy, double celsius) =>
             rate.Value * Math.Exp(-energy.Value / GasConstant * (1.0 / (celsius + 273.15) - 1.0 / (at + 273.15)));

@@ -19,7 +19,6 @@ namespace Cookin.Interaction
         static readonly float[] NiceSteps = { 1f, 2f, 5f, 10f };
 
         readonly VisualElement area;
-        readonly Label note;
         readonly List<Label> labels = new List<Label>();
         readonly List<Line> lines = new List<Line>();
         string unit = "";
@@ -27,10 +26,9 @@ namespace Cookin.Interaction
         float? mouse;
         int used;
 
-        public GraphView(VisualElement area, Label note)
+        public GraphView(VisualElement area)
         {
             this.area = area;
-            this.note = note;
             area.generateVisualContent += Draw;
             area.RegisterCallback<PointerMoveEvent>(move => mouse = move.localPosition.x);
             area.RegisterCallback<PointerLeaveEvent>(_ => mouse = null);
@@ -154,11 +152,7 @@ namespace Cookin.Interaction
                 pen.Stroke();
             }
 
-            if (!(mouse is float x) || x < Left || x > Left + Width)
-            {
-                note.text = "";
-                return;
-            }
+            if (!(mouse is float x) || x < Left || x > Left + Width) return;
             pen.lineWidth = 1f;
             pen.strokeColor = Cross;
             Stroke(pen, new Vector2(x, Top), new Vector2(x, Top + Height));

@@ -12,11 +12,20 @@ namespace Cookin.Simulation
         public readonly double Vapour;
         /// <summary>The part of the transfer that comes from moving air. Only that part also carries vapour away; radiated heat does not.</summary>
         public readonly double Convection;
+        /// <summary>1 where the surface is wet with cooking oil.</summary>
+        internal readonly byte InOil;
+        public bool IsOil => InOil != 0;
 
         public Exposure(double temperature, double transfer, double vapour = -1.0) : this(temperature, transfer, vapour, transfer) { }
 
-        public Exposure(double temperature, double transfer, double vapour, double convection)
+        /// <summary>Touching hot oil.</summary>
+        public static Exposure Oil(double temperature, double transfer) => new Exposure(temperature, transfer, -1.0, transfer, 1);
+
+        public Exposure(double temperature, double transfer, double vapour, double convection) : this(temperature, transfer, vapour, convection, 0) { }
+
+        Exposure(double temperature, double transfer, double vapour, double convection, byte inOil)
         {
+            InOil = inOil;
             Convection = convection;
             Temperature = temperature;
             Transfer = transfer;
@@ -56,8 +65,20 @@ namespace Cookin.Simulation
 
         double[] now, next, moisture, nextMoisture;
         readonly float[] starch, firmness, browning;
+        /// <summary>Oil in each node's pores, in kg.</summary>
+        readonly double[] oil;
+        /// <summary>Oil on the outside of each patch, in kg. Zero while it is under oil, where nothing is on it that is not everywhere.</summary>
+        double[] film;
+        /// <summary>The same added up for each node, for reading and writing.</summary>
+        readonly double[] filmOf;
+        bool[] wasInOil;
+        bool oily;
+        readonly PieceHull hull;
         // Refreshed at the start of every Advance.
-        readonly double[] conductivity, drain, heatFlow, waterFlow, patchFlow;
+        readonly double[] conductivity, movement, drain, heatFlow, waterFlow, patchFlow;
+        /// <summary>Area of each patch as it is now that the food has shrunk.</summary>
+        readonly double[] patchArea;
+        double kept = 1.0;
         bool drying;
 
         public FoodPiece Piece => piece;
@@ -71,9 +92,17 @@ namespace Cookin.Simulation
         public double SteamHeat { get; private set; }
         /// <summary>Water that has left since the start, in kg.</summary>
         public double SteamMass { get; private set; }
+        /// <summary>Oil taken from the pot or pan since the start, in kg.</summary>
+        public double OilTaken { get; private set; }
+        /// <summary>How the piece has shrunk by now.</summary>
+        public Squeeze Shape { get; private set; }
+        /// <summary>Surface area as it is now, in m2.</summary>
+        public double Area { get; private set; }
 
-        public CookingGrid(FoodPiece piece, PieceSurface surface, CookingModel model)
+        /// <param name="hull">The piece's hull if it is already known, to save working it out again.</param>
+        public CookingGrid(FoodPiece piece, PieceSurface surface, CookingModel model, PieceHull hull = null)
         {
+            this.hull = hull ?? new PieceHull(piece, surface);
             this.piece = piece;
             this.model = model;
             values = model.Values;
@@ -88,7 +117,10 @@ namespace Cookin.Simulation
             starch = new float[count];
             firmness = new float[count];
             browning = new float[count];
+            oil = new double[count];
+            filmOf = new double[count];
             conductivity = new double[count];
+            movement = new double[count];
             drain = new double[count];
             FillNodes();
             LinkNodes();
@@ -96,10 +128,44 @@ namespace Cookin.Simulation
             waterFlow = new double[linkTo.Length];
             AttachSurface(surface);
             patchFlow = new double[patches.Length];
+            patchArea = new double[patches.Length];
+            SpreadFilm();
             for (int n = 1; n < count && !drying; n++) drying = moisture[n] != moisture[0];
+            double left = 0.0;
+            for (int n = 0; n < count; n++) left += dry[n] * values.VolumeKept(moisture[n]);
+            Shrink(left);
         }
 
-        public CookingGrid(FoodPiece piece, PieceSurface surface) : this(piece, surface, CookingModel.For(piece.Kind)) { }
+        public CookingGrid(FoodPiece piece, PieceSurface surface, PieceHull hull = null) : this(piece, surface, CookingModel.For(piece.Kind), hull) { }
+
+        /// <summary>Draws the outside in to match the volume that is left.</summary>
+        /// <param name="keptMass">Dry matter of every node times the share of its volume it has kept.</param>
+        void Shrink(double keptMass)
+        {
+            kept = Math.Min(keptMass / piece.DryMass, 1.0);
+            Shape = new Squeeze(hull, piece.CentreOfMass, kept);
+            Area = 0.0;
+            for (int p = 0; p < patches.Length; p++)
+            {
+                patchArea[p] = patches[p].Area * Shape.AreaLeft(patches[p].Normal);
+                Area += patchArea[p];
+            }
+        }
+
+        /// <summary>Shares the oil on the outside of each cell between the patches that lie on it.</summary>
+        void SpreadFilm()
+        {
+            film = new double[patches.Length];
+            wasInOil = new bool[patches.Length];
+            for (int n = 0; n < NodeCount; n++)
+            {
+                if (oil[n] > 0.0 || filmOf[n] > 0.0) oily = true;
+                double area = 0.0;
+                for (int p = firstPatch[n]; p < firstPatch[n + 1]; p++) area += patches[p].Area;
+                if (area == 0.0) oil[n] += filmOf[n];
+                else for (int p = firstPatch[n]; p < firstPatch[n + 1]; p++) film[p] = filmOf[n] * patches[p].Area / area;
+            }
+        }
 
         int CellIndex(int x, int y, int z) => x + piece.SizeX * (y + piece.SizeY * z);
 
@@ -218,6 +284,8 @@ namespace Cookin.Simulation
                         starch[node] += size * condition.Starch[c];
                         firmness[node] += size * condition.Firmness[c];
                         browning[node] += size * condition.Browning[c];
+                        oil[node] += size * (double)condition.Oil[c];
+                        filmOf[node] += size * (double)condition.Film[c];
                     }
                 }
             }
@@ -232,6 +300,8 @@ namespace Cookin.Simulation
                 browning[n] /= (float)size;
                 volume[n] *= FoodPiece.SampleVolume;
                 dry[n] = volume[n] * values.DryDensity;
+                oil[n] *= dry[n] / size;
+                filmOf[n] *= dry[n] / size;
             }
         }
 
@@ -388,9 +458,9 @@ namespace Cookin.Simulation
 
             int chunks = (NodeCount + ChunkSize - 1) / ChunkSize;
             var totals = new CookingKernel.Totals[chunks];
-            fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, drained = drain,
+            fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, moves = movement, areas = patchArea, drained = drain,
                 sizes = linkSize, heat = heatFlow, water = waterFlow, patch = patchFlow, starchRate = model.StarchRate, starchLimit = model.StarchLimit, firmnessLimit = model.FirmnessLimit,
-                softeningRate = model.SofteningRate, browningRate = model.BrowningRate, movement = model.WaterMovement,
+                softeningRate = model.SofteningRate, browningRate = model.BrowningRate, waterMovement = model.WaterMovement,
                 boilingAt = model.BoilingAt, activity = model.Activity)
             fixed (float* s = starch, f = firmness, b = browning)
             fixed (int* links = firstLink, to = linkTo, firstOf = firstPatch)
@@ -399,10 +469,10 @@ namespace Cookin.Simulation
             {
                 var g = new CookingKernel.Grid
                 {
-                    Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Drain = drained,
+                    Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Movement = moves, PatchArea = areas, Kept = kept, Drain = drained,
                     LinkSize = sizes, HeatFlow = heat, WaterFlow = water, PatchFlow = patch, Starch = s, Firmness = f, Browning = b,
                     FirstLink = links, LinkTo = to, FirstPatch = firstOf, Patches = outside, Exposures = touching,
-                    StarchRate = starchRate, StarchLimit = starchLimit, FirmnessLimit = firmnessLimit, SofteningRate = softeningRate, BrowningRate = browningRate, WaterMovement = movement,
+                    StarchRate = starchRate, StarchLimit = starchLimit, FirmnessLimit = firmnessLimit, SofteningRate = softeningRate, BrowningRate = browningRate, WaterMovement = waterMovement,
                     BoilingAt = boilingAt, Activity = activity, Model = values, Drying = (byte)(drying ? 1 : 0)
                 };
 
@@ -427,14 +497,107 @@ namespace Cookin.Simulation
                     g.NextMoisture = spare;
                     (moisture, nextMoisture) = (nextMoisture, moisture);
                 }
-                if (values.Cooks != 0) ForChunks(chunks, c => CookingKernel.Cook(ref g, First(c), End(c), seconds));
+                if (values.Cooks != 0) ForChunks(chunks, c => CookingKernel.Cook(ref g, First(c), End(c), seconds, ref totals[c]));
             }
+            double left = 0.0;
             foreach (CookingKernel.Totals total in totals)
             {
+                left += total.KeptMass;
                 HeatIn += total.Entered;
                 SteamHeat += total.SteamHeat;
                 SteamMass += total.SteamMass;
             }
+            if (values.Cooks == 0) return;
+            if (drying) Shrink(left);
+            TakeUpOil(exposures);
+        }
+
+        /// <summary>
+        /// Oil goes three ways. A little enters the pores while the food fries. A film stays on the outside when it comes out.
+        /// Then, as the crust cools, steam in the pores turns to water and the film is drawn in behind it.
+        /// </summary>
+        void TakeUpOil(Exposure[] exposures)
+        {
+            for (int p = 0; p < exposures.Length && !oily; p++) oily = exposures[p].InOil != 0;
+            if (!oily) return;
+            for (int n = 0; n < NodeCount; n++)
+            {
+                int first = firstPatch[n], end = firstPatch[n + 1];
+                double room = double.NaN;
+                for (int p = first; p < end; p++)
+                {
+                    if (double.IsNaN(room)) room = OilRoom(n, CookingData.PoresOpenToOil(now[n])) - oil[n];
+                    if (exposures[p].InOil != 0)
+                    {
+                        // Back under oil, the film is part of the bath again. The bath fills what the steam leaves open.
+                        double entering = Math.Max(room, 0.0);
+                        OilTaken += entering - film[p];
+                        oil[n] += entering;
+                        room -= entering;
+                        film[p] = 0.0;
+                        wasInOil[p] = true;
+                        continue;
+                    }
+                    if (wasInOil[p])
+                    {
+                        wasInOil[p] = false;
+                        film[p] = CookingData.ClingingOil.Value * patchArea[p];
+                        OilTaken += film[p];
+                    }
+                    if (film[p] <= 0.0 || room <= 0.0) continue;
+                    double drawn = Math.Min(film[p], room);
+                    film[p] -= drawn;
+                    oil[n] += drawn;
+                    room -= drawn;
+                }
+                if (oil[n] <= 0.0) continue;
+
+                // Oil spreads inward until neighbouring pores are equally full, as far as their steam lets it.
+                double holds = OilRoom(n, 1.0);
+                for (int i = firstLink[n]; i < firstLink[n + 1]; i++)
+                {
+                    int other = linkTo[i];
+                    double otherHolds = OilRoom(other, 1.0);
+                    if (otherHolds <= 0.0) continue;
+                    double even = (oil[n] + oil[other]) / (holds + otherHolds) * otherHolds;
+                    double passed = Math.Min(even, OilRoom(other, CookingData.PoresOpenToOil(now[other]))) - oil[other];
+                    if (passed > 0.0) passed = Math.Min(0.5 * passed, oil[n]);
+                    else continue;
+                    oil[n] -= passed;
+                    oil[other] += passed;
+                }
+            }
+        }
+
+        /// <summary>Oil that fits in a node's pores when this share of them is open to it, in kg.</summary>
+        double OilRoom(int node, double open)
+        {
+            double pores = values.Pores(moisture[node]);
+            return pores <= 0.0 ? 0.0 : volume[node] * pores * open * KitchenData.OilDensity(100.0);
+        }
+
+        /// <summary>Oil in the food and on it, in kg.</summary>
+        public double OilMass => oily ? Sum(oil) + Sum(film) : 0.0;
+        /// <summary>The part still on the outside, in kg.</summary>
+        public double OilOutside => oily ? Sum(film) : 0.0;
+
+        /// <summary>Oil that will stay on the parts now under oil once they come out, in kg.</summary>
+        public double OilAboutToCling
+        {
+            get
+            {
+                double area = 0.0;
+                for (int p = 0; p < patches.Length; p++)
+                    if (wasInOil[p]) area += patchArea[p];
+                return CookingData.ClingingOil.Value * area;
+            }
+        }
+
+        static double Sum(double[] list)
+        {
+            double sum = 0.0;
+            foreach (double value in list) sum += value;
+            return sum;
         }
 
         static void ForChunks(int chunks, Action<int> work)
@@ -490,8 +653,8 @@ namespace Cookin.Simulation
             for (int p = 0; p < patches.Length; p++)
             {
                 double inside = now[patches[p].Node], outside = exposures[p].Temperature;
-                sum += patches[p].Area * outside - patchFlow[p] * (outside - inside) / exposures[p].Transfer;
-                area += patches[p].Area;
+                sum += patchArea[p] * outside - patchFlow[p] * (outside - inside) / exposures[p].Transfer;
+                area += patchArea[p];
             }
             return sum / area;
         }
@@ -563,7 +726,8 @@ namespace Cookin.Simulation
                 brown += patch.Area * browning[patch.Node];
                 area += patch.Area;
             }
-            return new PieceReading(piece.DryMass + WaterMass, piece.RawMass, t / total, coldest, hottest, centre[coldestNode], s / total, f / total, firmest, brown / area);
+            double fat = OilMass;
+            return new PieceReading(piece.DryMass + WaterMass + fat, piece.RawMass, t / total, coldest, hottest, centre[coldestNode], s / total, f / total, firmest, brown / area, fat, kept * piece.Volume);
         }
 
         /// <summary>The piece as it is now, for cutting, copying or saving.</summary>
@@ -575,6 +739,10 @@ namespace Cookin.Simulation
             var s = new float[cells];
             var f = new float[cells];
             var b = new float[cells];
+            var o = new float[cells];
+            var outside = new float[cells];
+            Array.Clear(filmOf, 0, filmOf.Length);
+            for (int p = 0; p < patches.Length; p++) filmOf[patches[p].Node] += film[p];
             for (int i = 0; i < cells; i++)
             {
                 int n = nodeOf[i] - 1;
@@ -584,8 +752,10 @@ namespace Cookin.Simulation
                 s[i] = starch[n];
                 f[i] = firmness[n];
                 b[i] = browning[n];
+                o[i] = (float)(oil[n] / dry[n]);
+                outside[i] = (float)(filmOf[n] / dry[n]);
             }
-            return new FoodPiece(piece, new Condition(t, w, s, f, b));
+            return new FoodPiece(piece, new Condition(t, w, s, f, b, o, outside));
         }
     }
 }

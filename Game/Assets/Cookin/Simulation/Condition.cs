@@ -18,30 +18,34 @@ namespace Cookin.Simulation
         internal readonly float[] Firmness;
         /// <summary>Darkening of the surface, 0 for none. Lightness falls as exp(-darkening).</summary>
         internal readonly float[] Browning;
+        /// <summary>Oil in the pores, and oil on the outside, in kg per kg of dry matter.</summary>
+        internal readonly float[] Oil, Film;
 
-        internal Condition(double[] temperature, double[] water, float[] starch, float[] firmness, float[] browning)
+        internal Condition(double[] temperature, double[] water, float[] starch, float[] firmness, float[] browning, float[] oil, float[] film)
         {
             int length = temperature.Length;
-            if (water.Length != length || starch.Length != length || firmness.Length != length || browning.Length != length)
+            if (water.Length != length || starch.Length != length || firmness.Length != length || browning.Length != length || oil.Length != length || film.Length != length)
                 throw new ArgumentException("Every list must have one value per cell.");
             Temperature = temperature;
             Water = water;
             Starch = starch;
             Firmness = firmness;
             Browning = browning;
+            Oil = oil;
+            Film = film;
         }
 
         internal bool IsUniform => Temperature.Length == 1;
         internal int Length => Temperature.Length;
 
         internal static Condition Fresh(double temperature) =>
-            new Condition(new[] { temperature }, new[] { 1.0 }, new[] { 0f }, new[] { 1f }, new[] { 0f });
+            new Condition(new[] { temperature }, new[] { 1.0 }, new[] { 0f }, new[] { 1f }, new[] { 0f }, new[] { 0f }, new[] { 0f });
 
         /// <summary>The part of this that belongs to a piece cut out of the grid. Cutting changes nothing inside a cell.</summary>
         internal Condition Of(FoodPiece parent, Separation.Part part)
         {
             if (IsUniform) return this;
-            return new Condition(Crop(Temperature), Crop(Water), Crop(Starch), Crop(Firmness), Crop(Browning));
+            return new Condition(Crop(Temperature), Crop(Water), Crop(Starch), Crop(Firmness), Crop(Browning), Crop(Oil), Crop(Film));
 
             T[] Crop<T>(T[] all)
             {

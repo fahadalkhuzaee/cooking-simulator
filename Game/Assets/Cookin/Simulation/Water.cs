@@ -13,6 +13,8 @@ namespace Cookin.Simulation
         public static PhysicalValue LatentHeat => new PhysicalValue(2257000.0, "J/kg", Steam, "100 C", DataStatus.Estimated);
         public static PhysicalValue Density => new PhysicalValue(960.0, "kg/m3", Steam, "near 100 C", DataStatus.Estimated);
 
+        public static PhysicalValue CoolDensity => new PhysicalValue(998.0, "kg/m3", Steam, "20 C", DataStatus.Estimated);
+
         /// <summary>Air pressure at sea level, in Pa.</summary>
         public const double NormalPressure = 101325.0;
         const double KelvinAtZero = 273.15, VapourGasConstant = 461.5;
