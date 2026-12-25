@@ -64,7 +64,13 @@ namespace Cookin.Interaction
 
         public static string SavePath => Path.Combine(Application.persistentDataPath, "kitchen.cookin");
 
-        void Awake() => eye = view.GetComponent<Camera>();
+        void Awake()
+        {
+            eye = view.GetComponent<Camera>();
+            // Shown only while the scoop is over food, so it must be hidden before the first frame.
+            scoopPreview.gameObject.SetActive(false);
+        }
+
         void OnEnable() => worktop.Changed += Select;
         void OnDisable() => worktop.Changed -= Select;
 
@@ -72,7 +78,7 @@ namespace Cookin.Interaction
         {
             Mouse mouse = Mouse.current;
             Keyboard keys = Keyboard.current;
-            if (mouse == null || keys == null) return;
+            if (keys == null) return;
 
             chosen.RemoveAll(piece => !piece);
             if (hud.WindowOpen)
@@ -82,10 +88,12 @@ namespace Cookin.Interaction
                 scoopPreview.gameObject.SetActive(false);
                 return;
             }
+            UseKeys(keys);
+            // A browser reports no mouse until it first moves; the keys work before that.
+            if (mouse == null) return;
             Vector2 pointer = mouse.position.ReadValue();
             bool overFood = !hud.IsOver(pointer);
             MoveView(mouse, keys, overFood);
-            UseKeys(keys);
 
             if (mouse.leftButton.wasPressedThisFrame && overFood) Press(pointer, keys.ctrlKey.isPressed);
             if (pressing && mouse.leftButton.isPressed) Drag(pointer, mouse.delta.ReadValue(), keys.shiftKey.isPressed);
