@@ -27,6 +27,8 @@ namespace Cookin.Simulation
             /// <summary>Dry matter in each cubic metre of raw food.</summary>
             public double DryDensity;
             public double SoftestFirmness;
+            /// <summary>How much slower fully firmed food softens, as a share.</summary>
+            public double FirmedSlows;
             /// <summary>Rate at which vapour crosses air for each W/m2K of heat transfer, and what gets through skin in the same units.</summary>
             public double VapourPerHeat, SkinLeak;
             /// <summary>Share of raw food's volume that is water, and the share of that water at which food stops shrinking.</summary>
@@ -55,7 +57,7 @@ namespace Cookin.Simulation
         }
 
         internal readonly Fixed Values;
-        internal readonly double[] StarchLimit, StarchRate, FirmnessLimit, SofteningRate, BrowningRate, WaterMovement, BoilingAt, Activity;
+        internal readonly double[] StarchLimit, StarchRate, FirmnessLimit, SofteningRate, BrowningRate, WaterMovement, BoilingAt, Activity, FirmingRate;
 
         CookingModel(Fixed values)
         {
@@ -63,6 +65,7 @@ namespace Cookin.Simulation
             values.LatentHeat = Water.LatentHeat.Value;
             values.Boiling = Water.BoilingPoint.Value;
             values.SoftestFirmness = CookingData.SoftestFirmness.Value;
+            values.FirmedSlows = CookingData.FirmedSlows.Value;
             values.StiffAt = CookingData.StiffAt.Value;
             Values = values;
             StarchLimit = Tabulate(CookingData.StarchLimit);
@@ -70,6 +73,7 @@ namespace Cookin.Simulation
             StarchRate = Tabulate(CookingData.StarchRate);
             SofteningRate = Tabulate(CookingData.SofteningRate);
             BrowningRate = Tabulate(CookingData.BrowningRate);
+            FirmingRate = Tabulate(CookingData.FirmingRate);
             WaterMovement = Tabulate(CookingData.WaterDiffusivity);
             BoilingAt = ByMoisture(CookingData.BoilingPointAt);
             Activity = ByMoisture(CookingData.WaterActivity);

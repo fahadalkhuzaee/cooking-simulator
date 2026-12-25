@@ -42,10 +42,12 @@ namespace Cookin.Simulation
             foreach (float value in condition.Browning) w.Write(value);
             foreach (float value in condition.Oil) w.Write(value);
             foreach (float value in condition.Film) w.Write(value);
+            foreach (float value in condition.Firmed) w.Write(value);
         }
 
         /// <param name="withOil">False for files made before food could take up oil.</param>
-        public static FoodPiece Read(BinaryReader r, bool withOil = true)
+        /// <param name="withFirming">False for files made before warmth could firm food.</param>
+        public static FoodPiece Read(BinaryReader r, bool withOil = true, bool withFirming = true)
         {
             int id = r.ReadInt32(), parentId = r.ReadInt32();
             PotatoKind kind = PotatoKind.All[r.ReadInt32()];
@@ -62,7 +64,8 @@ namespace Cookin.Simulation
             int length = r.ReadInt32();
             if (length != 1 && length != cells.Length) throw new InvalidDataException("Wrong number of cells.");
             var condition = new Condition(ReadDoubles(r, length), ReadDoubles(r, length), ReadFloats(r, length), ReadFloats(r, length), ReadFloats(r, length),
-                withOil ? ReadFloats(r, length) : new float[length], withOil ? ReadFloats(r, length) : new float[length]);
+                withOil ? ReadFloats(r, length) : new float[length], withOil ? ReadFloats(r, length) : new float[length],
+                withFirming ? ReadFloats(r, length) : new float[length]);
             return new FoodPiece(id, parentId, kind, condition, faces, ox, oy, oz, nx, ny, nz, cells);
         }
 

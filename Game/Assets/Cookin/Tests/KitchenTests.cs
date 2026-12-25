@@ -8,7 +8,7 @@ namespace Cookin.Tests
     public class KitchenTests
     {
         static Kitchen NewKitchen() => new Kitchen(new Double3(0, 0, 0), 0.10, 0.11, 0.0022, new Double3(0.3, 0, 0), 0.13, 0.04, 0.00005,
-            new Double3(1, 0, 0), new Double3(2, 0, 0), new Double3(3, 0, 0));
+            new Double3(1, 0, 0), new Double3(2, 0, 0), new Double3(3, 0, 0), new Double3(4, 0, 0), new Double3(5, 0, 0));
 
         [Test]
         public void CubeFryAndFlowerWeighTheSame()

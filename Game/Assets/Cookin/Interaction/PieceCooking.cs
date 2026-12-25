@@ -54,7 +54,7 @@ namespace Cookin.Interaction
                 break;
             }
             double heat = Grid.HeatIn, steam = Grid.SteamMass, oil = Grid.OilTaken, dripped = Grid.Dripped;
-            Grid.Advance(seconds, touching);
+            Grid.Advance(seconds, touching, kitchen.PressureAt(kitchen.SpotOf(place.ToKitchen(Grid.Piece.CentreOfMass))));
             OilTaken = Grid.OilTaken - oil;
             SteamRate = (Grid.SteamMass - steam) / seconds;
             // Smoothed, because the bubbles from the last moment are still stirring the oil in this one.

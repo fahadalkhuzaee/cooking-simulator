@@ -66,6 +66,45 @@ namespace Cookin.Simulation
             return always + (1.0 - always) * Math.Max(0.0, 1.0 - Water.SteamPressure(Math.Min(celsius, 100.0)) / Water.SteamPressure(100.0));
         }
 
+        const string Dielectric = "Shah & Takhar 2025, doi 10.1111/1750-3841.70441; Peng 2024, doi 10.1109/LMWT.2024.3493234, says 60.5 and 13.9 at 20 C";
+        /// <summary>How strongly food slows and soaks up microwaves of 2.45 GHz. Taken as the same at every temperature.</summary>
+        public static PhysicalValue WaveSlowing => new PhysicalValue(60.4, "relative permittivity", Dielectric, "raw potato, 2.45 GHz", DataStatus.Literature);
+        public static PhysicalValue WaveLoss => new PhysicalValue(16.2, "relative loss factor", Dielectric, "raw potato, 2.45 GHz", DataStatus.Literature);
+        static PhysicalValue DryWaveSlowing => new PhysicalValue(2.5, "relative permittivity", "Assumed", "dry food", DataStatus.Estimated);
+        /// <summary>Waves per metre in air, times two pi.</summary>
+        const double WaveNumber = 2.0 * Math.PI * 2.45e9 / 299792458.0;
+        /// <summary>Share of the waves inside food that is thrown back when they meet its surface square on.</summary>
+        public static PhysicalValue WavesHeldIn => new PhysicalValue(0.60, "share", "Fresnel's formula with the two values above", "wet potato", DataStatus.Literature);
+        /// <summary>A wave inside food, divided by two pi. Heat is evened out over this distance.</summary>
+        public static PhysicalValue MicrowaveRipple => new PhysicalValue(0.0026, "m", "Wavelength in potato; chosen by comparing with the exact answer for balls", "2.45 GHz", DataStatus.Estimated);
+
+        /// <summary>How fast microwaves fade inside food, per metre.</summary>
+        /// <param name="wet">Water in each litre of food, against raw food.</param>
+        public static double MicrowaveFading(double wet)
+        {
+            wet = Math.Max(wet, 0.0);
+            double slowing = DryWaveSlowing.Value + wet * (WaveSlowing.Value - DryWaveSlowing.Value), loss = wet * WaveLoss.Value;
+            return 2.0 * WaveNumber * Math.Sqrt(0.5 * (Math.Sqrt(slowing * slowing + loss * loss) - slowing));
+        }
+
+        const string Firming = "Sato 2016, doi 10.3136/fstr.22.193, Table 1";
+        /// <summary>
+        /// Between about 50 and 80 C an enzyme changes the pectin between the cells, which then softens more slowly when it boils.
+        /// This is why potato kept warm first stays in one piece. Checked against a second study, see Science folder.
+        /// </summary>
+        public static PhysicalValue FirmingAtBest => new PhysicalValue(0.105 / 60.0, "1/s", Firming + ": 10 minutes at 70 C halve the softening rate", "55 to 72 C", DataStatus.Estimated);
+        public static PhysicalValue FirmedSlows => new PhysicalValue(0.77, "share", Firming + ": the slowest, after 7 hours", "potato, 85 to 99.5 C", DataStatus.Literature);
+        static readonly double[] FirmingAt = { 45.0, 55.0, 72.0, 82.0 }, FirmingShare = { 0.0, 1.0, 1.0, 0.0 };
+
+        /// <summary>Share of the firming still to come that happens each second.</summary>
+        public static double FirmingRate(double celsius)
+        {
+            if (celsius <= FirmingAt[0] || celsius >= FirmingAt[FirmingAt.Length - 1]) return 0.0;
+            int i = 1;
+            while (celsius > FirmingAt[i]) i++;
+            return FirmingAtBest.Value * (FirmingShare[i - 1] + (FirmingShare[i] - FirmingShare[i - 1]) * (celsius - FirmingAt[i - 1]) / (FirmingAt[i] - FirmingAt[i - 1]));
+        }
+
         static double Arrhenius(PhysicalValue rate, double at, PhysicalValue energy, double celsius) =>
             rate.Value * Math.Exp(-energy.Value / GasConstant * (1.0 / (celsius + 273.15) - 1.0 / (at + 273.15)));
 
@@ -74,7 +113,7 @@ namespace Cookin.Simulation
             1.0 / (1.0 + Math.Exp(-StarchSteepness.Value / GasConstant * (1.0 / (StarchMiddle.Value + 273.15) - 1.0 / (celsius + 273.15))));
 
         public static double StarchRate(double celsius) => Arrhenius(StarchAt65, 65.0, StarchEnergy, Math.Min(celsius, 110.0));
-        public static double SofteningRate(double celsius) => Arrhenius(SofteningAtBoiling, 99.5, SofteningEnergy, Math.Min(celsius, 115.0));
+        public static double SofteningRate(double celsius) => Arrhenius(SofteningAtBoiling, 99.5, SofteningEnergy, Math.Min(celsius, 125.0));
 
         static readonly double[] PlateauAt = { 65.0, 70.0, 75.0, 80.0, 85.0, 90.0, 95.0, 99.5 };
         static readonly double[] Plateau = { 1.0, 0.96, 0.61, 0.26, 0.195, 0.114, 0.077, 0.068 };

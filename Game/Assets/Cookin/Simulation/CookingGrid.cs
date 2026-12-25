@@ -77,7 +77,7 @@ namespace Cookin.Simulation
         int[] firstPatch;
 
         double[] now, next, moisture, nextMoisture;
-        readonly float[] starch, firmness, browning;
+        readonly float[] starch, firmness, browning, firmed;
         /// <summary>Oil in each node's pores, in kg.</summary>
         readonly double[] oil;
         /// <summary>Oil on the outside of each patch, in kg. Zero while it is under oil, where nothing is on it that is not everywhere.</summary>
@@ -91,6 +91,10 @@ namespace Cookin.Simulation
         readonly double[] conductivity, movement, drain, drainHeat, dew, started, clinging, heatFlow, waterFlow, patchFlow, patchTransfer, patchOutside;
         /// <summary>Area of each patch as it is now that the food has shrunk.</summary>
         readonly double[] patchArea;
+        /// <summary>Heat made inside each node by microwaves, in W.</summary>
+        readonly double[] inside, shone;
+        double[] boilingAt;
+        double pressure = Water.NormalPressure;
         double kept = 1.0;
         bool drying;
 
@@ -99,7 +103,7 @@ namespace Cookin.Simulation
         public int NodeCount => volume.Length;
         /// <summary>The last time step used, in seconds.</summary>
         public double TimeStep { get; private set; }
-        /// <summary>Heat taken in through the surface since the start, in joules.</summary>
+        /// <summary>Heat taken in through the surface or from microwaves since the start, in joules.</summary>
         public double HeatIn { get; private set; }
         /// <summary>Part of that heat which left again with steam and vapour, in joules.</summary>
         public double SteamHeat { get; private set; }
@@ -134,6 +138,9 @@ namespace Cookin.Simulation
             starch = new float[count];
             firmness = new float[count];
             browning = new float[count];
+            firmed = new float[count];
+            inside = new double[count];
+            shone = new double[count];
             oil = new double[count];
             filmOf = new double[count];
             conductivity = new double[count];
@@ -309,6 +316,7 @@ namespace Cookin.Simulation
                         starch[node] += size * condition.Starch[c];
                         firmness[node] += size * condition.Firmness[c];
                         browning[node] += size * condition.Browning[c];
+                        firmed[node] += size * condition.Firmed[c];
                         oil[node] += size * (double)condition.Oil[c];
                         filmOf[node] += size * (double)condition.Film[c];
                     }
@@ -323,6 +331,7 @@ namespace Cookin.Simulation
                 starch[n] /= (float)size;
                 firmness[n] /= (float)size;
                 browning[n] /= (float)size;
+                firmed[n] /= (float)size;
                 volume[n] *= FoodPiece.SampleVolume;
                 dry[n] = volume[n] * values.DryDensity;
                 oil[n] *= dry[n] / size;
@@ -477,21 +486,24 @@ namespace Cookin.Simulation
 
         /// <summary>Moves time forward with the surroundings held fixed. Keep it to a second or two so that they stay up to date.</summary>
         /// <param name="exposures">What each patch is touching, in the order of Patches.</param>
-        public unsafe void Advance(double seconds, Exposure[] exposures)
+        /// <param name="around">Pressure around the food, in Pa. In a pressure cooker it is higher, and water boils later.</param>
+        public unsafe void Advance(double seconds, Exposure[] exposures, double around = Water.NormalPressure)
         {
             if (seconds <= 0.0) return;
+            SetPressure(around);
             if (exposures.Length != patches.Length) throw new ArgumentException("There must be one exposure for each patch.");
             for (int p = 0; p < exposures.Length && !drying; p++)
-                drying = values.Cooks != 0 && (exposures[p].Vapour >= 0.0 || Math.Max(exposures[p].Temperature, exposures[p].Walls) > values.Boiling);
+                drying = values.Cooks != 0 && (exposures[p].Vapour >= 0.0 || Math.Max(exposures[p].Temperature, exposures[p].Walls) > Water.BoilingPoint.Value);
+            drying |= MicrowavePower > 0.0 && values.Cooks != 0;
 
             int chunks = (NodeCount + ChunkSize - 1) / ChunkSize;
             var totals = new CookingKernel.Totals[chunks];
             fixed (double* t = now, t2 = next, w = moisture, w2 = nextMoisture, dryMass = dry, k = conductivity, moves = movement, areas = patchArea, drained = drain, drainedHeat = drainHeat, dews = dew, starts = started, clings = clinging,
                 patchMoves = patchTransfer, patchOut = patchOutside,
-                sizes = linkSize, heat = heatFlow, water = waterFlow, patch = patchFlow, starchRate = model.StarchRate, starchLimit = model.StarchLimit, firmnessLimit = model.FirmnessLimit,
+                firming = model.FirmingRate, made = inside, sizes = linkSize, heat = heatFlow, water = waterFlow, patch = patchFlow, starchRate = model.StarchRate, starchLimit = model.StarchLimit, firmnessLimit = model.FirmnessLimit,
                 softeningRate = model.SofteningRate, browningRate = model.BrowningRate, waterMovement = model.WaterMovement,
-                boilingAt = model.BoilingAt, activity = model.Activity)
-            fixed (float* s = starch, f = firmness, b = browning)
+                boiling = boilingAt, activity = model.Activity)
+            fixed (float* s = starch, f = firmness, b = browning, fd = firmed)
             fixed (int* links = firstLink, to = linkTo, firstOf = firstPatch)
             fixed (Patch* outside = patches)
             fixed (Exposure* touching = exposures)
@@ -500,10 +512,10 @@ namespace Cookin.Simulation
                 {
                     Now = t, Next = t2, Moisture = w, NextMoisture = w2, Dry = dryMass, Conductivity = k, Movement = moves, PatchArea = areas, Kept = kept, Drain = drained, DrainHeat = drainedHeat, Dew = dews, Started = starts, Clinging = clings,
                     PatchTransfer = patchMoves, PatchOutside = patchOut,
-                    LinkSize = sizes, HeatFlow = heat, WaterFlow = water, PatchFlow = patch, Starch = s, Firmness = f, Browning = b,
+                    LinkSize = sizes, HeatFlow = heat, WaterFlow = water, PatchFlow = patch, Starch = s, Firmness = f, Browning = b, Firmed = fd, Inside = made, FirmingRate = firming, Pressure = pressure, Boiling = Water.BoilingAt(pressure), LatentHeat = Water.EvaporationHeat(Water.BoilingAt(pressure)),
                     FirstLink = links, LinkTo = to, FirstPatch = firstOf, Patches = outside, Exposures = touching,
                     StarchRate = starchRate, StarchLimit = starchLimit, FirmnessLimit = firmnessLimit, SofteningRate = softeningRate, BrowningRate = browningRate, WaterMovement = waterMovement,
-                    BoilingAt = boilingAt, Activity = activity, Model = values, Drying = (byte)(drying ? 1 : 0)
+                    BoilingAt = boiling, Activity = activity, Model = values, Drying = (byte)(drying ? 1 : 0)
                 };
 
                 ForChunks(chunks, c => CookingKernel.Conduct(ref g, First(c), End(c)));
@@ -542,6 +554,151 @@ namespace Cookin.Simulation
             if (drying) Shrink(left);
             TakeUpOil(exposures);
         }
+
+        /// <summary>Water, and food that has dried, boil at another temperature when the pressure around them changes.</summary>
+        void SetPressure(double around)
+        {
+            if (boilingAt != null && around == pressure) return;
+            pressure = around;
+            boilingAt = model.BoilingAt;
+            if (around == Water.NormalPressure) return;
+            boilingAt = new double[model.BoilingAt.Length];
+            for (int i = 0; i < boilingAt.Length; i++) boilingAt[i] = Water.BoilingAt(around, model.BoilingAt[i]);
+        }
+
+        /// <summary>What the food soaks up of waves of 1 W/m2, before what its surface throws back, in W.</summary>
+        internal double Soaked { get; private set; }
+        /// <summary>Volume it would have if it were all as wet as raw food, in m3. Dry food hardly takes up microwaves.</summary>
+        internal double WetVolume { get; private set; }
+        /// <summary>Heat that microwaves are making inside it, in W.</summary>
+        public double MicrowavePower { get; private set; }
+        internal PieceHull Hull => hull;
+        internal double Volume => kept * piece.Volume;
+
+        const int MostSpots = 60;
+        int[] lightSpots, spotOf;
+
+        /// <summary>Patches spread over the surface at which the waves from outside are worked out.</summary>
+        internal int[] LightSpots
+        {
+            get
+            {
+                if (lightSpots != null) return lightSpots;
+                lightSpots = new int[Math.Min(MostSpots, patches.Length)];
+                for (int s = 0; s < lightSpots.Length; s++) lightSpots[s] = (int)((s + 0.5) * patches.Length / lightSpots.Length);
+                spotOf = new int[patches.Length];
+                double size = 0.5 * hull.Length;
+                Workers.For(0, patches.Length, p =>
+                {
+                    double best = double.MaxValue;
+                    for (int s = 0; s < lightSpots.Length; s++)
+                    {
+                        ref Patch spot = ref patches[lightSpots[s]];
+                        double apart = (spot.Point - patches[p].Point).Length + size * (1.0 - Double3.Dot(spot.Normal, patches[p].Normal));
+                        if (apart >= best) continue;
+                        best = apart;
+                        spotOf[p] = s;
+                    }
+                });
+                return lightSpots;
+            }
+        }
+
+        /// <summary>
+        /// Works out where waves end up. They bend to go almost straight in, fade on the way, and are partly thrown back at
+        /// the far side, again and again. Then the heat is evened out over the size of a ripple, since waves cannot make finer patterns.
+        /// </summary>
+        /// <param name="light">Strength of the waves at each light spot, against those in the empty oven.</param>
+        internal void SoakUp(double[] light)
+        {
+            const double pace = 0.5 * H;
+            const int parts = 8;
+            int[] spots = LightSpots;
+            double shrunk = Math.Pow(kept, 1.0 / 3.0), back = CookingData.WavesHeldIn.Value;
+            var fading = new double[NodeCount];
+            WetVolume = 0.0;
+            for (int n = 0; n < NodeCount; n++)
+            {
+                double wet = moisture[n] / values.RawMoisture;
+                fading[n] = CookingData.MicrowaveFading(wet / values.VolumeKept(moisture[n]));
+                WetVolume += volume[n] * wet;
+            }
+
+            int longest = (int)(1.05 * (hull.Length + hull.Width + hull.Thickness) / pace) + 2;
+            var sums = new double[parts][];
+            Workers.For(0, parts, part =>
+            {
+                double[] sum = sums[part] = new double[NodeCount], depth = new double[longest + 1];
+                var path = new int[longest];
+                for (int p = (int)((long)patches.Length * part / parts); p < (int)((long)patches.Length * (part + 1) / parts); p++)
+                {
+                    ref Patch patch = ref patches[p];
+                    int count = 0;
+                    Double3 at = (patch.Point - patch.Normal * (0.5 * pace)) * (1.0 / H), move = patch.Normal * (pace / H);
+                    for (; count < longest; at -= move)
+                    {
+                        int node = NodeAt((int)Math.Floor(at.X) - piece.OffsetX, (int)Math.Floor(at.Y) - piece.OffsetY, (int)Math.Floor(at.Z) - piece.OffsetZ);
+                        if (node < 0 && count == 0) node = patch.Node;
+                        if (node < 0) break;
+                        path[count] = node;
+                        depth[count + 1] = depth[count] + fading[node] * pace * shrunk;
+                        count++;
+                    }
+                    double all = depth[count], strength = light[spotOf[p]] * patchArea[p] / (1.0 - back * back * Math.Exp(-2.0 * all));
+                    double going = 1.0, coming = back * Math.Exp(-2.0 * all);
+                    for (int i = 0; i < count; i++)
+                    {
+                        double onward = Math.Exp(-depth[i + 1]), returning = back * Math.Exp(depth[i + 1] - 2.0 * all);
+                        sum[path[i]] += strength * (going - onward + returning - coming);
+                        going = onward;
+                        coming = returning;
+                    }
+                }
+            });
+            Array.Clear(shone, 0, shone.Length);
+            foreach (double[] sum in sums)
+                for (int n = 0; n < shone.Length; n++) shone[n] += sum[n];
+            EvenOut(CookingData.MicrowaveRipple.Value);
+            Soaked = 0.0;
+            foreach (double heat in shone) Soaked += heat;
+        }
+
+        /// <summary>Spreads the heat over about this distance without losing any.</summary>
+        void EvenOut(double distance)
+        {
+            const double share = 0.1;
+            int rounds = (int)Math.Round(0.5 * distance * distance / (share * H * H));
+            var change = new double[shone.Length];
+            for (int round = 0; round < rounds; round++)
+            {
+                Workers.For(0, (NodeCount + ChunkSize - 1) / ChunkSize, c =>
+                {
+                    for (int n = First(c); n < End(c); n++)
+                    {
+                        double sum = 0.0, here = shone[n] / volume[n];
+                        for (int l = firstLink[n]; l < firstLink[n + 1]; l++)
+                        {
+                            int other = linkTo[l];
+                            double moves = Math.Min(share * H * H * linkSize[l], share * Math.Min(volume[n], volume[other]));
+                            sum += moves * (shone[other] / volume[other] - here);
+                        }
+                        change[n] = sum;
+                    }
+                });
+                for (int n = 0; n < shone.Length; n++) shone[n] += change[n];
+            }
+        }
+
+        /// <summary>Heats the food with waves of this strength, in W/m2, until told otherwise. 0 stops them.</summary>
+        internal void TakeMicrowaves(double strength)
+        {
+            if (strength == 0.0 && MicrowavePower == 0.0) return;
+            for (int n = 0; n < inside.Length; n++) inside[n] = strength * shone[n];
+            MicrowavePower = strength * Soaked;
+        }
+
+        /// <summary>For food that is not in a microwave oven any more.</summary>
+        public void StopMicrowaves() => TakeMicrowaves(0.0);
 
         /// <summary>
         /// Oil goes three ways. A little enters the pores while the food fries. A film stays on the outside when it comes out.
@@ -772,6 +929,7 @@ namespace Cookin.Simulation
             var b = new float[cells];
             var o = new float[cells];
             var outside = new float[cells];
+            var held = new float[cells];
             Array.Clear(filmOf, 0, filmOf.Length);
             for (int p = 0; p < patches.Length; p++) filmOf[patches[p].Node] += film[p];
             for (int i = 0; i < cells; i++)
@@ -785,8 +943,9 @@ namespace Cookin.Simulation
                 b[i] = browning[n];
                 o[i] = (float)(oil[n] / dry[n]);
                 outside[i] = (float)(filmOf[n] / dry[n]);
+                held[i] = firmed[n];
             }
-            return new FoodPiece(piece, new Condition(t, w, s, f, b, o, outside));
+            return new FoodPiece(piece, new Condition(t, w, s, f, b, o, outside, held));
         }
     }
 }

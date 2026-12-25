@@ -33,10 +33,12 @@ namespace Cookin.Simulation
         Pan,
         Oven,
         AirFryer,
-        Steamer
+        Steamer,
+        Microwave,
+        Bath
     }
 
-    /// <summary>The stove, the oven, the air fryer, the steamer and the air. Works out what every part of a piece's surface is touching.</summary>
+    /// <summary>The stove, the oven, the air fryer, the steamer, the microwave, the warm bath and the air. Works out what every part of a piece's surface is touching.</summary>
     public sealed class Kitchen
     {
         /// <summary>Food this close to the pan counts as touching it. Real food sags a little into full contact.</summary>
@@ -47,20 +49,24 @@ namespace Cookin.Simulation
         const double SteamOverPot = 0.9;
 
         /// <summary>Inside sizes from the middle of the shelf, in metres.</summary>
-        public const double OvenHalfWidth = 0.21, OvenHalfDepth = 0.17, OvenHeight = 0.16, FryerHalfWidth = 0.11, FryerHeight = 0.10, SteamerRadius = 0.10;
+        public const double OvenHalfWidth = 0.21, OvenHalfDepth = 0.17, OvenHeight = 0.16, FryerHalfWidth = 0.11, FryerHeight = 0.10, SteamerRadius = 0.10, MicrowaveHalfWidth = 0.15, MicrowaveHeight = 0.18, BathRadius = 0.11, BathDepth = 0.13;
         /// <summary>Water in the steamer, in m3.</summary>
         const double SteamerFilling = 0.0015;
+        /// <summary>Water in the bath, in m3, and the hottest it is made for, in C.</summary>
+        const double BathFilling = 0.0040, HottestBath = 95.0;
 
-        public readonly Vessel Pot, Pan;
+        /// <summary>Food in the bath is sealed in a bag, so it is under water but never touches it.</summary>
+        public readonly Vessel Pot, Pan, Bath;
         public readonly HotBox Oven, AirFryer;
         public readonly Steamer Steamer;
+        public readonly Microwave Microwave;
         readonly double room = KitchenData.RoomTemperature.Value, convection = KitchenData.AirConvection.Value;
 
         /// <summary>Pressure of the water vapour in the kitchen air, in Pa.</summary>
         public static double RoomVapour => KitchenData.RoomHumidity.Value * Water.SteamPressure(KitchenData.RoomTemperature.Value);
 
         public Kitchen(Double3 potFloor, double potRadius, double potDepth, double potFilling, Double3 panFloor, double panRadius, double panDepth, double panFilling,
-            Double3 ovenShelf, Double3 fryerShelf, Double3 steamerFloor)
+            Double3 ovenShelf, Double3 fryerShelf, Double3 steamerFloor, Double3 microwaveShelf, Double3 bathFloor)
         {
             Pot = new Vessel("Pot", potFloor, potRadius, potDepth, potFilling, Contents.Water, KitchenData.PotHeat.Value, KitchenData.PotLoss.Value);
             Pan = new Vessel("Pan", panFloor, panRadius, panDepth, panFilling, Contents.Oil, KitchenData.PanHeat.Value, KitchenData.PanLoss.Value);
@@ -68,6 +74,9 @@ namespace Cookin.Simulation
             Oven = HotBox.Oven(ovenShelf, OvenHalfWidth, OvenHalfDepth, OvenHeight);
             AirFryer = HotBox.AirFryer(fryerShelf, FryerHalfWidth, FryerHalfWidth, FryerHeight);
             Steamer = new Steamer(steamerFloor, SteamerRadius, SteamerFilling);
+            Microwave = new Microwave(microwaveShelf, MicrowaveHalfWidth, MicrowaveHalfWidth, MicrowaveHeight);
+            Bath = new Vessel("Warm bath", bathFloor, BathRadius, BathDepth, BathFilling, Contents.Water, KitchenData.PotHeat.Value, KitchenData.PotLoss.Value, HottestBath);
+            Bath.Set(false, 65.0);
         }
 
         public Spot SpotOf(Double3 point)
@@ -76,7 +85,9 @@ namespace Cookin.Simulation
             if (IsIn(Pan, point)) return Spot.Pan;
             if (Oven.Holds(point)) return Spot.Oven;
             if (AirFryer.Holds(point)) return Spot.AirFryer;
-            return Steamer.Holds(point) ? Spot.Steamer : Spot.Air;
+            if (Steamer.Holds(point)) return Spot.Steamer;
+            if (Microwave.Holds(point)) return Spot.Microwave;
+            return IsIn(Bath, point) ? Spot.Bath : Spot.Air;
         }
 
         /// <summary>What heats food at this spot, or null in the open air.</summary>
@@ -89,9 +100,14 @@ namespace Cookin.Simulation
                 case Spot.Oven: return Oven;
                 case Spot.AirFryer: return AirFryer;
                 case Spot.Steamer: return Steamer;
+                case Spot.Microwave: return Microwave;
+                case Spot.Bath: return Bath;
                 default: return null;
             }
         }
+
+        /// <summary>Pressure around food at this spot, in Pa.</summary>
+        public double PressureAt(Spot spot) => spot == Spot.Steamer ? Steamer.Pressure : Water.NormalPressure;
 
         public HotBox BoxAt(Spot spot) => spot == Spot.Oven ? Oven : spot == Spot.AirFryer ? AirFryer : null;
 
@@ -114,8 +130,10 @@ namespace Cookin.Simulation
             double steamy = Math.Min(Pot.Temperature, Water.BoilingPoint.Value), warm = 0.5 * (room + Pot.Temperature);
             Exposure overPot = Pot.Contents == Contents.Water ? Exposure.Air(steamy, convection, SteamOverPot * Water.SteamPressure(steamy), steamy) : Exposure.Air(warm, convection, RoomVapour, warm);
             Exposure ovenAir = InBox(Oven, width, above), fryerAir = InBox(AirFryer, width, above);
-            double steam = Math.Min(Steamer.Temperature, Water.BoilingPoint.Value);
+            double steam = Math.Min(Steamer.Temperature, Steamer.Water.Boiling);
             Exposure inSteam = Exposure.Air(steam, convection, Steamer.Vapour, steam);
+            Exposure inMicrowave = Exposure.Air(Microwave.Temperature, convection, Microwave.Vapour, Microwave.Temperature);
+            var inBag = new Exposure(Bath.Temperature, KitchenData.BathTransfer.Value);
             for (int i = 0; i < touching.Length; i++)
             {
                 Double3 point = place.ToKitchen(patches[i].Point);
@@ -129,14 +147,21 @@ namespace Cookin.Simulation
                         touching[i] = OnPan(point.Y - Pan.Floor.Y, place.Turn(patches[i].Normal).Y, steamFlux);
                         break;
                     case Spot.Oven:
-                        bool onTray = place.Turn(patches[i].Normal).Y < -0.2 && point.Y - Oven.Shelf.Y < StillAir;
-                        touching[i] = onTray ? OnTray(point.Y - Oven.Shelf.Y, ovenAir) : ovenAir;
+                        double facing = place.Turn(patches[i].Normal).Y;
+                        if (facing < -0.2 && point.Y - Oven.Shelf.Y < StillAir) touching[i] = OnTray(point.Y - Oven.Shelf.Y, ovenAir);
+                        else touching[i] = Oven.GrillOn ? Exposure.Air(ovenAir.Temperature, ovenAir.Convection, ovenAir.Vapour, Oven.SeenFrom(facing)) : ovenAir;
                         break;
                     case Spot.AirFryer:
                         touching[i] = fryerAir;
                         break;
                     case Spot.Steamer:
                         touching[i] = inSteam;
+                        break;
+                    case Spot.Microwave:
+                        touching[i] = inMicrowave;
+                        break;
+                    case Spot.Bath:
+                        touching[i] = inBag;
                         break;
                     default:
                         touching[i] = air;

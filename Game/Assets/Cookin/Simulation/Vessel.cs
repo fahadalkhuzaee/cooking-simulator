@@ -24,13 +24,15 @@ namespace Cookin.Simulation
         public readonly double Radius, Depth;
         /// <summary>How much liquid it is filled with, in m3.</summary>
         public readonly double Filling;
-        readonly double metalHeat, loss;
+        readonly double metalHeat, loss, hottestWater;
 
         public Contents Contents { get; private set; }
         /// <summary>In kg.</summary>
         public double LiquidMass { get; private set; }
         /// <summary>In C.</summary>
         public double Temperature { get; private set; }
+        /// <summary>Temperature at which its water boils, in C. Higher when it is shut under pressure.</summary>
+        public double Boiling { get; internal set; } = Water.BoilingPoint.Value;
         /// <summary>Chosen temperature in C.</summary>
         public double Target { get; private set; }
         public bool IsOn { get; private set; }
@@ -39,8 +41,9 @@ namespace Cookin.Simulation
         /// <summary>Water boiling away right now, in kg/s.</summary>
         public double SteamRate { get; private set; }
 
-        public Vessel(string name, Double3 floor, double radius, double depth, double filling, Contents contents, double metalHeat, double loss)
+        public Vessel(string name, Double3 floor, double radius, double depth, double filling, Contents contents, double metalHeat, double loss, double hottestWater = double.MaxValue)
         {
+            this.hottestWater = hottestWater;
             Name = name;
             Floor = floor;
             Radius = radius;
@@ -55,8 +58,8 @@ namespace Cookin.Simulation
         public double LiquidDensity => Contents == Contents.Water ? Water.Density.Value : KitchenData.OilDensity(Temperature);
         double LiquidHeat => Contents == Contents.Water ? Water.SpecificHeat.Value : KitchenData.OilSpecificHeat.Value;
         double HeatCapacity => metalHeat + LiquidMass * LiquidHeat;
-        public bool IsBoiling => Contents == Contents.Water && LiquidMass > 0.0 && Temperature >= Water.BoilingPoint.Value - 0.2 && SteamRate > 1e-5;
-        public double HighestTarget => Contents == Contents.Water ? Water.BoilingPoint.Value : IsShallow ? 260.0 : 200.0;
+        public bool IsBoiling => Contents == Contents.Water && LiquidMass > 0.0 && Temperature >= Boiling - 0.2 && SteamRate > 1e-5;
+        public double HighestTarget => Contents == Contents.Water ? Math.Min(Boiling, hottestWater) : IsShallow ? 260.0 : 200.0;
         public bool IsSmoking => Contents == Contents.Oil && Temperature > KitchenData.SmokePoint.Value;
 
         /// <summary>Height of the liquid above the floor, in metres.</summary>
@@ -85,7 +88,7 @@ namespace Cookin.Simulation
         public void Advance(double seconds, double heatTaken)
         {
             bool boils = Contents == Contents.Water && LiquidMass > 0.0;
-            double boiling = Water.BoilingPoint.Value, full = KitchenData.BurnerPower.Value;
+            double boiling = Boiling, full = KitchenData.BurnerPower.Value;
             double lost = loss * (Temperature - KitchenData.RoomTemperature.Value), capacity = HeatCapacity;
             Power = 0.0;
             if (IsOn)

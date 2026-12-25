@@ -18,7 +18,7 @@ Firmness / raw = 0.068 + 0.932 (1-x). Cooked: x 0.85-0.97, aim 0.90. Between pot
 
 **It stops short below boiling** (Kasai & Shimada 1985, digitised): lowest firmness reached, share of raw: 70 C 0.96, 75 C 0.61, 80 C 0.26, 85 C 0.195, 90 C 0.114, 95 C 0.077, 99.5 C 0.068. At or below 85 C it never counted as cooked, even after 40 min.
 
-Not modelled: the slight firming at 50-70 C (up to about 1.4 x raw) and the slower softening after a long stay there (Kasai 1994; Sato 2016: half as fast after 10 min at 70 C).
+Modelled since P4: the slower softening after a stay at 50-80 C (Sato 2016: half as fast after 10 min at 70 C), see `Research - microwave, grill, pressure and bath.md`. Not modelled: the slight firming itself at 50-70 C (up to about 1.4 x raw, Kasai 1994).
 
 ## Starch
 

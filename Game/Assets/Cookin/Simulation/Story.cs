@@ -39,7 +39,9 @@ namespace Cookin.Simulation
         public PieceNote[] Pieces = Array.Empty<PieceNote>();
         public Spot Spot;
         public Contents Contents;
-        /// <summary>Temperature of the pot or pan as the piece went in, and on average, in C.</summary>
+        /// <summary>The grill was on, or the lid was locked and there was pressure under it.</summary>
+        public bool Special;
+        /// <summary>Temperature of the pot or pan as the piece went in, and on average, in C. For a microwave oven, its power in W.</summary>
         public double MediumAtStart, Medium;
         /// <summary>The piece as it came out.</summary>
         public PieceReading After;
@@ -98,6 +100,7 @@ namespace Cookin.Simulation
                 }
                 w.Write((byte)step.Spot);
                 w.Write((byte)step.Contents);
+                w.Write(step.Special);
                 w.Write(step.MediumAtStart);
                 w.Write(step.Medium);
                 PieceReading a = step.After;
@@ -106,7 +109,8 @@ namespace Cookin.Simulation
         }
 
         /// <param name="withOil">False for files made before food could take up oil.</param>
-        public static Story Read(BinaryReader r, bool withOil = true)
+        /// <param name="withSpecial">False for files made before there was a grill or a pressure lid.</param>
+        public static Story Read(BinaryReader r, bool withOil = true, bool withSpecial = true)
         {
             var story = new Story { next = r.ReadInt32() };
             for (int left = r.ReadInt32(); left > 0; left--)
@@ -117,6 +121,7 @@ namespace Cookin.Simulation
                     step.Pieces[i] = new PieceNote { Id = r.ReadInt32(), Mass = r.ReadDouble(), Length = r.ReadDouble(), Width = r.ReadDouble(), Thickness = r.ReadDouble(), Oil = withOil ? r.ReadDouble() : 0.0 };
                 step.Spot = (Spot)r.ReadByte();
                 step.Contents = (Contents)r.ReadByte();
+                step.Special = withSpecial && r.ReadBoolean();
                 step.MediumAtStart = r.ReadDouble();
                 step.Medium = r.ReadDouble();
                 step.After = new PieceReading(r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), r.ReadDouble(), default,
@@ -158,7 +163,7 @@ namespace Cookin.Simulation
         }
 
         static bool Alike(Step a, Step b) =>
-            a.Spot == b.Spot && a.Contents == b.Contents && Math.Abs(a.Start - b.Start) < SameTime && Math.Abs(a.End - b.End) < SameTime;
+            a.Spot == b.Spot && a.Special == b.Special && a.Contents == b.Contents && Math.Abs(a.Start - b.Start) < SameTime && Math.Abs(a.End - b.End) < SameTime;
 
         string Title()
         {
@@ -175,9 +180,11 @@ namespace Cookin.Simulation
 
         static string Way(Step step)
         {
-            if (step.Spot == Spot.Oven) return "oven-baked";
+            if (step.Spot == Spot.Oven) return step.Special ? "grilled" : "oven-baked";
+            if (step.Spot == Spot.Microwave) return "microwaved";
+            if (step.Spot == Spot.Bath) return "slow-cooked in a bag";
             if (step.Spot == Spot.AirFryer) return "air-fried";
-            if (step.Spot == Spot.Steamer) return "steamed";
+            if (step.Spot == Spot.Steamer) return step.Special ? "pressure-cooked" : "steamed";
             if (step.Spot == Spot.Pan) return step.Contents == Contents.Oil ? "pan-fried" : "dry-pan roasted";
             if (step.Contents == Contents.Oil) return "deep-fried";
             return step.Medium >= 97.0 ? "boiled" : "poached";
@@ -206,12 +213,14 @@ namespace Cookin.Simulation
             double before = pieces.Sum(s => s.Pieces[0].Mass), after = pieces.Sum(s => s.After.Mass);
             double minutes = pieces.Average(s => s.End - s.Start), medium = pieces.Average(s => s.Medium);
             string where;
-            if (first.Spot == Spot.Oven) where = "in the oven";
+            if (first.Spot == Spot.Oven) where = first.Special ? "under the grill" : "in the oven";
+            else if (first.Spot == Spot.Microwave) where = "in the microwave";
+            else if (first.Spot == Spot.Bath) where = "sealed in a bag in the warm bath";
             else if (first.Spot == Spot.AirFryer) where = "in the air fryer";
-            else if (first.Spot == Spot.Steamer) where = "in the steamer";
+            else if (first.Spot == Spot.Steamer) where = first.Special ? "in the pressure cooker" : "in the steamer";
             else if (first.Spot == Spot.Pan) where = first.Contents == Contents.Oil ? "in an oiled pan" : "in a dry pan";
             else where = first.Contents == Contents.Oil ? "in deep oil" : "in water";
-            string start = first.MediumAtStart < medium - 15.0 ? $"starting at {first.MediumAtStart:F0} °C and averaging {medium:F0} °C" : $"at {medium:F0} °C";
+            string start = first.Spot == Spot.Microwave ? $"at {medium:F0} W" : first.MediumAtStart < medium - 15.0 ? $"starting at {first.MediumAtStart:F0} °C and averaging {medium:F0} °C" : $"at {medium:F0} °C";
             string text = $"Cook {Count(pieces.Count, "piece")} ({Grams(before)}) {where} {start} for {Duration(minutes)}.";
             double oil = pieces.Sum(s => s.After.Oil - s.Pieces[0].Oil), steam = before - after + oil;
             text += $" The coldest point reaches {pieces.Min(s => s.After.Coldest):F0} °C";

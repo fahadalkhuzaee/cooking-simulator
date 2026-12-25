@@ -297,6 +297,10 @@
     color: var(--ink);
 }
 
+.send {
+    align-items: center;
+}
+
 .chosen-text {
     margin: 0 14px;
 }

@@ -31,7 +31,7 @@ namespace Cookin.Interaction
         Label mass, volume, density, area, size, temperature, coldest, hottest, water, softness, softnessStatus, browning, parent, total, steam, fat, putIn, oil, oilStatus, massStatus, waterStatus, volumeStatus;
         StovePanel[] stove;
         OvenPanel[] oven;
-        VisualElement stoves, ovens;
+        VisualElement stoves, ovens, counter;
         ComparePanel comparison;
         Windows windows;
         readonly List<(VisualElement box, VisualElement chip, Label text)> probeTags = new List<(VisualElement, VisualElement, Label)>();
@@ -86,7 +86,7 @@ namespace Cookin.Interaction
                 var shown = (FoodView)i;
                 views[i] = Click($"view-{i}", () => viewer.Show(shown));
             }
-            foreach ((string button, Place place) in new[] { ("to-pot", Place.Pot), ("to-pan", Place.Pan), ("to-oven", Place.Oven), ("to-fryer", Place.AirFryer), ("to-steamer", Place.Steamer), ("to-board", Place.Board), ("to-scale", Place.Scale), ("to-tray", Place.Tray) })
+            foreach ((string button, Place place) in new[] { ("to-pot", Place.Pot), ("to-pan", Place.Pan), ("to-oven", Place.Oven), ("to-fryer", Place.AirFryer), ("to-steamer", Place.Steamer), ("to-microwave", Place.Microwave), ("to-bath", Place.Bath), ("to-board", Place.Board), ("to-scale", Place.Scale), ("to-tray", Place.Tray) })
                 Click(button, () => cook.Send(place));
             Click("flip", () => cook.TurnOver(false));
             Click("copy", cook.Copy);
@@ -157,9 +157,11 @@ namespace Cookin.Interaction
             putIn = root.Q<Label>("put-in");
 
             stove = new[] { new StovePanel(root.Q("pot"), cookery, Spot.Pot), new StovePanel(root.Q("pan"), cookery, Spot.Pan) };
-            oven = new[] { new OvenPanel(root.Q("oven"), cookery, Spot.Oven), new OvenPanel(root.Q("air-fryer"), cookery, Spot.AirFryer), new OvenPanel(root.Q("steamer"), cookery, Spot.Steamer) };
+            oven = new[] { new OvenPanel(root.Q("oven"), cookery, Spot.Oven), new OvenPanel(root.Q("air-fryer"), cookery, Spot.AirFryer), new OvenPanel(root.Q("steamer"), cookery, Spot.Steamer),
+                new OvenPanel(root.Q("microwave"), cookery, Spot.Microwave), new OvenPanel(root.Q("bath"), cookery, Spot.Bath) };
             stoves = root.Q("stove");
             ovens = root.Q("ovens");
+            counter = root.Q("counter");
             comparePanel = root.Q("compare-panel");
             comparison = new ComparePanel(comparePanel, worktop, cookery, cook, notebook);
             windows = new Windows(root, worktop, cookery, notebook, challenges, sound);
@@ -196,7 +198,8 @@ namespace Cookin.Interaction
             undo.SetEnabled(worktop.CanUndo);
             go.text = view.Next.ToString();
             Show(ovens, view.At == Station.Oven);
-            Show(stoves, view.At != Station.Oven);
+            Show(counter, view.At == Station.Microwave);
+            Show(stoves, view.At == Station.Board || view.At == Station.Stove);
             open.EnableInClassList("chosen", viewer.IsOpen);
             Show(scoop, cook.Tool == Tool.Scoop);
             scoopSize.SetValueWithoutNotify(cook.ScoopRadius);

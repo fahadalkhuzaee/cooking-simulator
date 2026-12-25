@@ -13,17 +13,19 @@ namespace Cookin.Simulation
         /// <summary>Radiation constant, in W/m2K4.</summary>
         const double StefanBoltzmann = 5.670e-8;
         /// <summary>Some air always stays at the surface, however much steam there is.</summary>
-        const double MostVapour = 0.99 * Water.NormalPressure;
+        const double MostVapour = 0.99;
 
         public struct Grid
         {
-            public double* Now, Next, Moisture, NextMoisture, Dry, Conductivity, Movement, Drain, DrainHeat, Dew, Started, Clinging, LinkSize, HeatFlow, WaterFlow, PatchFlow, PatchTransfer, PatchOutside, PatchArea;
-            public float* Starch, Firmness, Browning;
+            public double* Now, Next, Moisture, NextMoisture, Dry, Conductivity, Movement, Drain, DrainHeat, Dew, Started, Clinging, LinkSize, HeatFlow, WaterFlow, PatchFlow, PatchTransfer, PatchOutside, PatchArea, Inside;
+            public float* Starch, Firmness, Browning, Firmed;
             public int* FirstLink, LinkTo, FirstPatch;
             public CookingGrid.Patch* Patches;
             public Exposure* Exposures;
-            public double* StarchLimit, StarchRate, FirmnessLimit, SofteningRate, BrowningRate, WaterMovement, BoilingAt, Activity;
+            public double* StarchLimit, StarchRate, FirmnessLimit, SofteningRate, BrowningRate, WaterMovement, BoilingAt, Activity, FirmingRate;
             public CookingModel.Fixed Model;
+            /// <summary>Pressure around the food in Pa, the boiling point of water there in C, and the heat that boils it, in J/kg.</summary>
+            public double Pressure, Boiling, LatentHeat;
             public byte Drying;
             /// <summary>Volume of the whole piece as a share of its raw volume.</summary>
             public double Kept;
@@ -97,7 +99,7 @@ namespace Cookin.Simulation
                     flow += g.PatchFlow[i];
                     if (outside.Vapour < 0.0 || g.Model.Cooks == 0) continue;
                     double activity = AtMoisture(g.Activity, g.Moisture[n], out _);
-                    double leaving = area * Drying(g.Model, g.Now[n], activity, inner, transfer, around, outside, g.Patches[i].Skin, out double heat);
+                    double leaving = area * Drying(g.Model, g.Pressure, g.Now[n], activity, inner, transfer, around, outside, g.Patches[i].Skin, out double heat);
                     // The surface loses this heat, and it is made up partly from inside and partly from outside.
                     double cooling = leaving * heat * inner / (inner + transfer), hold = area * inner;
                     drained += leaving;
@@ -108,7 +110,7 @@ namespace Cookin.Simulation
                     double still = Water.DewPoint(leaving > 0.0 ? outside.Vapour / Math.Max(activity, 1e-6) : outside.Vapour);
                     settled += hold * (still - transfer * (around - still) / inner);
                 }
-                double most = 0.5 * g.Moisture[n] * g.Dry[n] / seconds;
+                double most = 0.5 * Math.Max(g.Moisture[n], 0.0) * g.Dry[n] / seconds;
                 if (drained > most)
                 {
                     cooled *= most / drained;
@@ -150,12 +152,12 @@ namespace Cookin.Simulation
         /// Losing water cools the surface, which slows the loss, so the two are solved together. The vapour has to push its
         /// way through the air at the surface, which gets easier as the vapour itself takes over (Stefan flow).
         /// </summary>
-        static double Drying(in CookingModel.Fixed model, double inside, double activity, double inner, double transfer, double around, Exposure outside, double skin, out double heat)
+        static double Drying(in CookingModel.Fixed model, double pressure, double inside, double activity, double inner, double transfer, double around, Exposure outside, double skin, out double heat)
         {
-            double wetting = outside.Convection * model.VapourPerHeat, surface = Math.Min(inside, 99.0), leaving = 0.0;
+            double wetting = outside.Convection * model.VapourPerHeat, most = MostVapour * pressure, surface = Math.Min(inside, Water.DewPoint(most)), leaving = 0.0;
             // Steam settles on skin as on flesh, but hardly any water gets out through it.
             double drying = (1.0 - skin) * wetting + skin * Math.Min(model.SkinLeak, wetting);
-            double beyond = Water.NormalPressure - Math.Min(outside.Vapour, MostVapour), dew = Water.DewPoint(outside.Vapour);
+            double beyond = pressure - Math.Min(outside.Vapour, most), dew = Water.DewPoint(outside.Vapour);
             double coldest = Math.Min(Math.Min(inside, around), dew), hottest = Math.Max(Math.Max(inside, around), dew);
             heat = 0.0;
             for (int i = 0; i < 30; i++)
@@ -163,12 +165,12 @@ namespace Cookin.Simulation
                 double full = Water.SteamPressure(surface), held = activity * full;
                 // Steam turns to water at its full pressure, however dry the food under it is.
                 if (held < outside.Vapour) held = Math.Min(full, outside.Vapour);
-                double air = Water.NormalPressure - Math.Min(held, MostVapour);
+                double air = pressure - Math.Min(held, most);
                 double rate = full < outside.Vapour ? wetting : drying;
                 leaving = rate * Math.Log(beyond / air);
                 heat = Water.EvaporationHeat(surface);
                 double balance = inner * (inside - surface) + transfer * (around - surface) - heat * leaving;
-                double steeper = held >= MostVapour ? 0.0 : rate * held / air * 4284.0 / ((surface + 243.04) * (surface + 243.04));
+                double steeper = held >= most ? 0.0 : rate * held / air * Water.SteamPressureSlope(surface);
                 if (balance > 0.0) coldest = surface;
                 else hottest = surface;
                 double better = surface + balance / (inner + transfer + heat * steeper);
@@ -192,6 +194,7 @@ namespace Cookin.Simulation
                 int endLink = g.FirstLink[n + 1], endPatch = g.FirstPatch[n + 1];
                 for (int i = g.FirstLink[n]; i < endLink; i++) flow += g.HeatFlow[i] * (g.Now[g.LinkTo[i]] - here);
                 for (int i = g.FirstPatch[n]; i < endPatch; i++) through += g.PatchFlow[i] * (g.PatchOutside[i] - here);
+                through += g.Inside[n];
                 entered += through * step;
                 g.Next[n] = here + step * (flow + through) / (g.Dry[n] * (g.Model.DryHeat + g.Moisture[n] * g.Model.WaterHeat));
             }
@@ -202,7 +205,7 @@ namespace Cookin.Simulation
         [BurstCompile(CompileSynchronously = true)]
         public static void Dry(ref Grid g, int first, int end, double step, ref Totals totals)
         {
-            double entered = 0.0, steamHeat = 0.0, steamMass = 0.0, dripped = 0.0, waterHeat = g.Model.WaterHeat, latentHeat = g.Model.LatentHeat;
+            double entered = 0.0, steamHeat = 0.0, steamMass = 0.0, dripped = 0.0, waterHeat = g.Model.WaterHeat, latentHeat = g.LatentHeat;
             for (int n = first; n < end; n++)
             {
                 double here = g.Now[n], wet = g.Moisture[n], dry = g.Dry[n], flow = 0.0, through = 0.0, arriving = 0.0;
@@ -216,6 +219,7 @@ namespace Cookin.Simulation
                     flow += (g.HeatFlow[i] + Math.Max(water, 0.0) * waterHeat) * warmer;
                 }
                 for (int i = g.FirstPatch[n]; i < endPatch; i++) through += g.PatchFlow[i] * (g.PatchOutside[i] - here);
+                through += g.Inside[n];
                 entered += through * step;
 
                 wet += step * arriving / dry;
@@ -246,7 +250,7 @@ namespace Cookin.Simulation
                     steamHeat += left * heat + net * waterHeat * warmed;
                 }
 
-                if (warmed > g.Model.Boiling && wet > 0.0)
+                if (warmed > g.Boiling && wet > 0.0)
                 {
                     double boiling = AtMoisture(g.BoilingAt, wet, out double slope);
                     if (warmed > boiling)
@@ -254,7 +258,8 @@ namespace Cookin.Simulation
                         // Drying raises the boiling point, so this stops where the temperature and the new boiling point meet.
                         double boiled = Math.Min((warmed - boiling) / (latentHeat / capacity - slope / dry), wet * dry);
                         warmed -= boiled * latentHeat / capacity;
-                        wet -= boiled / dry;
+                        // Rounding must not leave a dried-out cell with less than no water.
+                        wet = Math.Max(wet - boiled / dry, 0.0);
                         steamMass += boiled;
                         steamHeat += boiled * (latentHeat + waterHeat * warmed);
                     }
@@ -282,9 +287,12 @@ namespace Cookin.Simulation
                     double limit = AtTemperature(g.StarchLimit, here);
                     if (g.Starch[n] < limit) g.Starch[n] = (float)(limit - (limit - g.Starch[n]) * Math.Exp(-seconds * AtTemperature(g.StarchRate, here)));
                     double softest = g.Model.SoftestFirmness;
+                    // Time spent warm but not hot changes the pectin that holds the cells together, and it then softens more slowly.
+                    double firming = AtTemperature(g.FirmingRate, here);
+                    if (firming > 0.0) g.Firmed[n] = (float)(1.0 - (1.0 - g.Firmed[n]) * Math.Exp(-seconds * firming));
                     limit = AtTemperature(g.FirmnessLimit, here);
                     if (g.Firmness[n] > limit)
-                        g.Firmness[n] = (float)Math.Max(limit, softest + (g.Firmness[n] - softest) * Math.Exp(-seconds * AtTemperature(g.SofteningRate, here)));
+                        g.Firmness[n] = (float)Math.Max(limit, softest + (g.Firmness[n] - softest) * Math.Exp(-seconds * AtTemperature(g.SofteningRate, here) * (1.0 - g.Model.FirmedSlows * g.Firmed[n])));
                 }
 
                 // Colour forms at the surface itself, which is hotter than the middle of the cell under it.

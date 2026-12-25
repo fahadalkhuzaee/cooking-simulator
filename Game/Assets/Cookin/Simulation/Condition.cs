@@ -20,11 +20,13 @@ namespace Cookin.Simulation
         internal readonly float[] Browning;
         /// <summary>Oil in the pores, and oil on the outside, in kg per kg of dry matter.</summary>
         internal readonly float[] Oil, Film;
+        /// <summary>How far warmth has firmed it, 0 to 1. Firmed food softens more slowly.</summary>
+        internal readonly float[] Firmed;
 
-        internal Condition(double[] temperature, double[] water, float[] starch, float[] firmness, float[] browning, float[] oil, float[] film)
+        internal Condition(double[] temperature, double[] water, float[] starch, float[] firmness, float[] browning, float[] oil, float[] film, float[] firmed)
         {
             int length = temperature.Length;
-            if (water.Length != length || starch.Length != length || firmness.Length != length || browning.Length != length || oil.Length != length || film.Length != length)
+            if (water.Length != length || starch.Length != length || firmness.Length != length || browning.Length != length || oil.Length != length || film.Length != length || firmed.Length != length)
                 throw new ArgumentException("Every list must have one value per cell.");
             Temperature = temperature;
             Water = water;
@@ -33,19 +35,20 @@ namespace Cookin.Simulation
             Browning = browning;
             Oil = oil;
             Film = film;
+            Firmed = firmed;
         }
 
         internal bool IsUniform => Temperature.Length == 1;
         internal int Length => Temperature.Length;
 
         internal static Condition Fresh(double temperature) =>
-            new Condition(new[] { temperature }, new[] { 1.0 }, new[] { 0f }, new[] { 1f }, new[] { 0f }, new[] { 0f }, new[] { 0f });
+            new Condition(new[] { temperature }, new[] { 1.0 }, new[] { 0f }, new[] { 1f }, new[] { 0f }, new[] { 0f }, new[] { 0f }, new[] { 0f });
 
         /// <summary>The part of this that belongs to a piece cut out of the grid. Cutting changes nothing inside a cell.</summary>
         internal Condition Of(FoodPiece parent, Separation.Part part)
         {
             if (IsUniform) return this;
-            return new Condition(Crop(Temperature), Crop(Water), Crop(Starch), Crop(Firmness), Crop(Browning), Crop(Oil), Crop(Film));
+            return new Condition(Crop(Temperature), Crop(Water), Crop(Starch), Crop(Firmness), Crop(Browning), Crop(Oil), Crop(Film), Crop(Firmed));
 
             T[] Crop<T>(T[] all)
             {

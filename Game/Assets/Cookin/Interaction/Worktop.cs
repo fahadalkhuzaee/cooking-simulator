@@ -18,7 +18,9 @@ namespace Cookin.Interaction
         Tray,
         Oven,
         AirFryer,
-        Steamer
+        Steamer,
+        Microwave,
+        Bath
     }
 
     /// <summary>Owns every piece in the kitchen and every change to them, so each change can be undone.</summary>
@@ -27,7 +29,7 @@ namespace Cookin.Interaction
         const int UndoLimit = 100;
         const float KnifeGap = 0.7f * SceneScale.UnitsPerMillimetre;
         const float LostBelow = -150f * SceneScale.UnitsPerMillimetre;
-        const string SaveMark = "Cookin kitchen 4", MarkBeforeOven = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
+        const string SaveMark = "Cookin kitchen 5", MarkBeforeMicrowave = "Cookin kitchen 4", MarkBeforeOven = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
 
         [SerializeField] Cookery cookery;
         [SerializeField] Material skin;
@@ -380,6 +382,7 @@ namespace Cookin.Interaction
                     writer.Write(box.Target);
                     writer.Write(box.IsOn);
                     writer.Write(box.FanOn);
+                    writer.Write(box.GrillOn);
                 }
                 Steamer steamer = cookery.Kitchen.Steamer;
                 writer.Write(steamer.Water.LiquidMass);
@@ -387,6 +390,18 @@ namespace Cookin.Interaction
                 writer.Write(steamer.Target);
                 writer.Write(steamer.IsOn);
                 writer.Write(steamer.Vapour);
+                writer.Write(steamer.LidLocked);
+                writer.Write(steamer.Pressure);
+                Microwave microwave = cookery.Kitchen.Microwave;
+                writer.Write(microwave.Temperature);
+                writer.Write(microwave.Vapour);
+                writer.Write(microwave.Target);
+                writer.Write(microwave.IsOn);
+                Vessel bath = cookery.Kitchen.Bath;
+                writer.Write(bath.LiquidMass);
+                writer.Write(bath.Temperature);
+                writer.Write(bath.Target);
+                writer.Write(bath.IsOn);
                 cookery.StorySoFar().Write(writer);
                 writer.Write(pieces.Count);
                 foreach (KitchenPiece piece in pieces)
@@ -426,8 +441,8 @@ namespace Cookin.Interaction
                     using (var reader = new BinaryReader(File.OpenRead(path)))
                     {
                         string mark = reader.ReadString();
-                        if (mark != SaveMark && mark != MarkBeforeOven && mark != MarkBeforeOil) return;
-                        bool withOil = mark != MarkBeforeOil;
+                        if (mark != SaveMark && mark != MarkBeforeMicrowave && mark != MarkBeforeOven && mark != MarkBeforeOil) return;
+                        bool withOil = mark != MarkBeforeOil, newest = mark == SaveMark;
                         id = reader.ReadInt32();
                         putIn = reader.ReadDouble();
                         clock = reader.ReadDouble();
@@ -438,23 +453,34 @@ namespace Cookin.Interaction
                             bool on = reader.ReadBoolean();
                             restoreStove += () => vessel.Restore(contents, liquid, temperature, target, on);
                         }
-                        if (mark == SaveMark)
+                        if (newest || mark == MarkBeforeMicrowave)
                         {
                             foreach (HotBox box in new[] { cookery.Kitchen.Oven, cookery.Kitchen.AirFryer })
                             {
                                 double temperature = reader.ReadDouble(), vapour = reader.ReadDouble(), target = reader.ReadDouble();
-                                bool on = reader.ReadBoolean(), fan = reader.ReadBoolean();
-                                restoreStove += () => box.Restore(temperature, vapour, target, on, fan);
+                                bool on = reader.ReadBoolean(), fan = reader.ReadBoolean(), grill = newest && reader.ReadBoolean();
+                                restoreStove += () => box.Restore(temperature, vapour, target, on, fan, grill);
                             }
                             double water = reader.ReadDouble(), hot = reader.ReadDouble(), chosen = reader.ReadDouble();
                             bool lit = reader.ReadBoolean();
                             double steam = reader.ReadDouble();
-                            restoreStove += () => cookery.Kitchen.Steamer.Restore(water, hot, chosen, lit, steam);
+                            bool locked = newest && reader.ReadBoolean();
+                            double pressure = newest ? reader.ReadDouble() : Water.NormalPressure;
+                            restoreStove += () => cookery.Kitchen.Steamer.Restore(water, hot, chosen, lit, steam, locked, pressure);
                         }
-                        story = Story.Read(reader, withOil);
+                        if (newest)
+                        {
+                            double warmth = reader.ReadDouble(), vapour = reader.ReadDouble(), power = reader.ReadDouble();
+                            bool waves = reader.ReadBoolean();
+                            restoreStove += () => cookery.Kitchen.Microwave.Restore(warmth, vapour, power, waves);
+                            double liquid = reader.ReadDouble(), temperature = reader.ReadDouble(), target = reader.ReadDouble();
+                            bool on = reader.ReadBoolean();
+                            restoreStove += () => cookery.Kitchen.Bath.Restore(Contents.Water, liquid, temperature, target, on);
+                        }
+                        story = Story.Read(reader, withOil, newest);
                         for (int left = reader.ReadInt32(); left > 0; left--)
                         {
-                            var made = new Made(PieceFile.Read(reader, withOil));
+                            var made = new Made(PieceFile.Read(reader, withOil, newest));
                             var position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                             var rotation = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                             loaded.Add((made, new Pose(position, rotation), reader.ReadBoolean()));
@@ -575,7 +601,7 @@ namespace Cookin.Interaction
             {
                 Vector2 half = new Vector2(piece.Bounds.extents.x, piece.Bounds.extents.z);
                 (Vector3 centre, Vector2 reach) = Room(to);
-                bool round = to == Place.Pot || to == Place.Pan || to == Place.Steamer;
+                bool round = to == Place.Pot || to == Place.Pan || to == Place.Steamer || to == Place.Bath;
                 reach = round ? Vector2.one * Mathf.Max(0f, reach.x - half.magnitude) : Vector2.Max(reach - half, Vector2.zero);
 
                 piece.Hold(true);
@@ -621,6 +647,8 @@ namespace Cookin.Interaction
                 case Place.Oven: return Spot.Oven;
                 case Place.AirFryer: return Spot.AirFryer;
                 case Place.Steamer: return Spot.Steamer;
+                case Place.Microwave: return Spot.Microwave;
+                case Place.Bath: return Spot.Bath;
                 default: return Spot.Air;
             }
         }
@@ -629,7 +657,7 @@ namespace Cookin.Interaction
         public Place PlaceOf(KitchenPiece piece)
         {
             Spot spot = cookery.SpotOf(piece);
-            foreach (Place place in new[] { Place.Pot, Place.Pan, Place.Oven, Place.AirFryer, Place.Steamer })
+            foreach (Place place in new[] { Place.Pot, Place.Pan, Place.Oven, Place.AirFryer, Place.Steamer, Place.Microwave, Place.Bath })
                 if (spot == SpotFor(place)) return place;
             if (IsInTray(piece)) return Place.Tray;
             Vector3 from = piece.CentreOfMass - scaleCentre;

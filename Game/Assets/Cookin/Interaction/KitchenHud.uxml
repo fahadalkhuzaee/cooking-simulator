@@ -87,7 +87,7 @@
             <ui:VisualElement name="oven" class="hob">
                 <ui:Label name="state" class="hob-state" />
                 <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
-                <ui:VisualElement class="hob-row"><ui:Button name="extra" /></ui:VisualElement>
+                <ui:VisualElement class="hob-row"><ui:Button name="extra" /><ui:Button name="second" /></ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="air-fryer" class="hob">
                 <ui:Label name="state" class="hob-state" />
@@ -96,7 +96,18 @@
             <ui:VisualElement name="steamer" class="hob">
                 <ui:Label name="state" class="hob-state" />
                 <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
-                <ui:VisualElement class="hob-row"><ui:Button name="extra" /></ui:VisualElement>
+                <ui:VisualElement class="hob-row"><ui:Button name="extra" /><ui:Button name="second" /></ui:VisualElement>
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <ui:VisualElement name="counter" class="stove hidden">
+            <ui:VisualElement name="microwave" class="hob">
+                <ui:Label name="state" class="hob-state" />
+                <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="bath" class="hob">
+                <ui:Label name="state" class="hob-state" />
+                <ui:VisualElement class="hob-row"><ui:Button name="power" /><ui:Slider name="heat" label=" " /></ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -106,20 +117,29 @@
             <ui:VisualElement name="scoop-size" class="bar scoop hidden">
                 <ui:Slider name="scoop-slider" label="Scoop" />
             </ui:VisualElement>
-            <ui:VisualElement name="send" class="bar hidden">
+            <ui:VisualElement name="send" class="send hidden" picking-mode="Ignore">
+            <ui:VisualElement class="bar">
                 <ui:Label name="chosen" class="chosen-text" />
-                <ui:Button name="to-pot" text="Into pot" />
-                <ui:Button name="to-pan" text="Into pan" />
-                <ui:Button name="to-oven" text="Into oven" />
-                <ui:Button name="to-fryer" text="Air fryer" />
-                <ui:Button name="to-steamer" text="Steamer" />
-                <ui:Button name="to-board" text="To board" />
-                <ui:Button name="to-scale" text="On scale" />
-                <ui:Button name="to-tray" text="To tray" />
                 <ui:VisualElement class="gap" />
                 <ui:Button name="flip" text="Turn over" />
                 <ui:Button name="copy" text="Copy" />
                 <ui:Button name="all-here" text="Pick all here" />
+            </ui:VisualElement>
+            <ui:VisualElement class="bar">
+                <ui:Label text="Put in" class="chosen-text" />
+                <ui:Button name="to-pot" text="Pot" />
+                <ui:Button name="to-pan" text="Pan" />
+                <ui:Button name="to-oven" text="Oven" />
+                <ui:Button name="to-fryer" text="Air fryer" />
+                <ui:Button name="to-steamer" text="Steamer" />
+                <ui:Button name="to-microwave" text="Microwave" />
+                <ui:Button name="to-bath" text="Warm bath" />
+                <ui:VisualElement class="gap" />
+                <ui:Label text="or on" class="chosen-text" />
+                <ui:Button name="to-board" text="Board" />
+                <ui:Button name="to-scale" text="Scale" />
+                <ui:Button name="to-tray" text="Tray" />
+            </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement class="bar">
                 <ui:Button name="hand" text="1  Hand" />

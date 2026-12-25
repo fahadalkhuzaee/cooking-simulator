@@ -24,7 +24,7 @@ namespace Cookin.Interaction
         const double ShortestVisit = 5.0;
 
         [SerializeField] Worktop worktop;
-        [SerializeField] Vector3 potFloor, panFloor, ovenShelf, fryerShelf, steamerFloor;
+        [SerializeField] Vector3 potFloor, panFloor, ovenShelf, fryerShelf, steamerFloor, microwaveShelf, bathFloor;
         [SerializeField] float potRadius, potDepth, potFilling, panRadius, panDepth, panFilling;
 
         sealed class Job
@@ -51,6 +51,7 @@ namespace Cookin.Interaction
         readonly Dictionary<KitchenPiece, Visit> visits = new Dictionary<KitchenPiece, Visit>();
         readonly Queue<Action> orders = new Queue<Action>();
         List<Job> jobs = new List<Job>();
+        Microwave.Item[] microwaved = Array.Empty<Microwave.Item>();
         Task batch;
         double batchSeconds, lastBatch, pending, longestBatch = 2.0, batchDuration;
         double measuredFrom, measuredClock;
@@ -76,7 +77,8 @@ namespace Cookin.Interaction
         public Task Running => batch;
 
         void Awake() => Kitchen = new Kitchen(SceneScale.ToFood(potFloor), potRadius, potDepth, potFilling, SceneScale.ToFood(panFloor), panRadius, panDepth, panFilling,
-            SceneScale.ToFood(ovenShelf), SceneScale.ToFood(fryerShelf), SceneScale.ToFood(steamerFloor));
+            SceneScale.ToFood(ovenShelf), SceneScale.ToFood(fryerShelf), SceneScale.ToFood(steamerFloor),
+            SceneScale.ToFood(microwaveShelf), SceneScale.ToFood(bathFloor));
 
         void OnDestroy() => batch?.Wait();
 
@@ -150,7 +152,7 @@ namespace Cookin.Interaction
                 Spot spot = SpotOf(piece);
                 Track(piece, spot);
                 if (spot == Spot.Pot) sunk += piece.Reading.Volume * piece.Sunk;
-                bool heating = spot != Spot.Air && Kitchen.HeaterAt(spot).Temperature > CoolEnough;
+                bool heating = spot != Spot.Air && (Kitchen.HeaterAt(spot).Temperature > CoolEnough || spot == Spot.Microwave && Kitchen.Microwave.IsOn);
                 bool cooling = piece.Cooking != null && piece.Reading.Hottest > CoolEnough;
                 bool unknown = piece.Cooking == null && !piece.Food.IsRaw;
                 if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = place, Height = place.ToKitchen(piece.Food.CentreOfMass).Y, Spot = spot });
@@ -171,20 +173,25 @@ namespace Cookin.Interaction
         void Work(List<Job> work, double seconds, double potLevel)
         {
             Workers.ForEach(work, job => job.Cooking ??= new PieceCooking(job.Model.Food, job.Model.Surface, job.Model.Hull));
+            bool moved = FillMicrowave(work);
             int stretches = (int)Math.Ceiling(seconds / Stretch);
             for (int i = 0; i < stretches; i++)
             {
                 double step = seconds / stretches;
                 StackUp(work, Spot.Oven);
                 StackUp(work, Spot.AirFryer);
+                Kitchen.Microwave.Heat(microwaved, step, moved && i == 0);
                 Workers.ForEach(work, job => job.Heat = job.Cooking.Advance(Kitchen, job.Place, step, potLevel, job.Above));
-                double potHeat = 0.0, panHeat = 0.0, ovenHeat = 0.0, ovenSteam = 0.0, fryerHeat = 0.0, fryerSteam = 0.0, steamTaken = 0.0;
+                double potHeat = 0.0, panHeat = 0.0, ovenHeat = 0.0, ovenSteam = 0.0, fryerHeat = 0.0, fryerSteam = 0.0, steamTaken = 0.0, bathHeat = 0.0, waveHeat = 0.0, waveSteam = 0.0;
                 foreach (Job job in work)
                 {
                     if (job.Spot == Spot.Pot) potHeat += job.Heat;
                     if (job.Spot == Spot.Pan) panHeat += job.Heat;
                     if (job.Spot == Spot.Oven) (ovenHeat, ovenSteam) = (ovenHeat + job.Heat, ovenSteam + job.Cooking.SteamGiven);
                     if (job.Spot == Spot.AirFryer) (fryerHeat, fryerSteam) = (fryerHeat + job.Heat, fryerSteam + job.Cooking.SteamGiven);
+                    if (job.Spot == Spot.Bath) bathHeat += job.Heat;
+                    // Only the heat that food swaps with the air counts here, not what the waves make inside it.
+                    if (job.Spot == Spot.Microwave) (waveHeat, waveSteam) = (waveHeat + job.Heat - job.Cooking.Grid.MicrowavePower * step, waveSteam + job.Cooking.SteamGiven);
                     if (job.Spot == Spot.Steamer) steamTaken -= job.Cooking.SteamGiven;
                     if (job.Cooking.OilTaken != 0.0) job.Cooking.Fryer?.GiveOil(job.Cooking.OilTaken);
                 }
@@ -193,8 +200,28 @@ namespace Cookin.Interaction
                 Kitchen.Oven.Advance(step, ovenHeat, ovenSteam);
                 Kitchen.AirFryer.Advance(step, fryerHeat, fryerSteam);
                 Kitchen.Steamer.Advance(step, steamTaken);
+                Kitchen.Bath.Advance(step, bathHeat);
+                Kitchen.Microwave.Advance(step, waveHeat, waveSteam);
             }
             Workers.ForEach(work, job => job.Cooking.Describe());
+        }
+
+        /// <summary>Notes which pieces are in the microwave oven. True when that has changed or something moved.</summary>
+        bool FillMicrowave(List<Job> work)
+        {
+            Job[] inside = work.Where(job => job.Spot == Spot.Microwave).ToArray();
+            foreach (Job job in work)
+                if (job.Spot != Spot.Microwave) job.Cooking.Grid.StopMicrowaves();
+            bool same = inside.Length == microwaved.Length;
+            for (int i = 0; i < inside.Length && same; i++) same = inside[i].Cooking.Grid == microwaved[i].Grid && Near(inside[i].Place, microwaved[i].Place);
+            if (!same) microwaved = inside.Select(job => new Microwave.Item(job.Cooking.Grid, job.Place)).ToArray();
+            return !same;
+
+            bool Near(Placement a, Placement b)
+            {
+                var corner = new Double3(0.03, 0.02, 0.01);
+                return (a.Position - b.Position).Length + (a.ToKitchen(corner) - b.ToKitchen(corner)).Length < 0.001;
+            }
         }
 
         /// <summary>Works out how much of the heat in an oven or air fryer is gone before its air gets to each piece.</summary>
@@ -218,11 +245,18 @@ namespace Cookin.Interaction
             foreach (Job job in jobs)
                 if (job.Piece && job.Piece.Model == job.Model) job.Piece.Take(job.Cooking);
             foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
-                visit.Value.MediumTimesSeconds += Kitchen.HeaterAt(visit.Value.Step.Spot).Temperature * batchSeconds;
+            {
+                Step step = visit.Value.Step;
+                visit.Value.MediumTimesSeconds += Strength(step.Spot) * batchSeconds;
+                step.Special |= step.Spot == Spot.Oven && Kitchen.Oven.GrillOn && Kitchen.Oven.IsOn || step.Spot == Spot.Steamer && !Kitchen.Steamer.CanOpen;
+            }
             if (batchSeconds > 0.0) Cooked?.Invoke();
             else Recalled?.Invoke();
             if (Alarm.HasValue && Clock >= Alarm.Value - 1e-6) Ring("Time is up.");
         }
+
+        /// <summary>How hot it is at this spot, in C, or the power of the microwave oven, in W.</summary>
+        double Strength(Spot spot) => spot != Spot.Microwave ? Kitchen.HeaterAt(spot).Temperature : Kitchen.Microwave.IsOn ? Kitchen.Microwave.Target : 0.0;
 
         public Vessel VesselAt(Spot spot) => spot == Spot.Pan ? Kitchen.Pan : Kitchen.Pot;
 
@@ -242,7 +276,7 @@ namespace Cookin.Interaction
             {
                 Step = new Step
                 {
-                    Kind = StepKind.Heat, Start = Clock, Spot = spot, Contents = heater is Vessel vessel ? vessel.Contents : Contents.Nothing, MediumAtStart = heater.Temperature,
+                    Kind = StepKind.Heat, Start = Clock, Spot = spot, Contents = heater is Vessel vessel ? vessel.Contents : Contents.Nothing, MediumAtStart = Strength(spot),
                     Pieces = new[] { Worktop.Note(piece) }
                 }
             };
@@ -308,6 +342,8 @@ namespace Cookin.Interaction
                 case Spot.Pan: return panFloor;
                 case Spot.Oven: return ovenShelf;
                 case Spot.AirFryer: return fryerShelf;
+                case Spot.Microwave: return microwaveShelf;
+                case Spot.Bath: return bathFloor;
                 case Spot.Steamer: return steamerFloor + Vector3.up * ((float)Steamer.ShelfHeight * SceneScale.UnitsPerMetre);
                 default: return potFloor;
             }
@@ -318,7 +354,8 @@ namespace Cookin.Interaction
         {
             HotBox box = Kitchen.BoxAt(spot);
             if (box != null) return new Vector2((float)box.HalfWidth, (float)box.HalfDepth) * SceneScale.UnitsPerMetre;
-            return Vector2.one * ((spot == Spot.Pan ? panRadius : spot == Spot.Steamer ? (float)Kitchen.SteamerRadius : potRadius) * SceneScale.UnitsPerMetre);
+            if (spot == Spot.Microwave) return Vector2.one * ((float)Kitchen.MicrowaveHalfWidth * SceneScale.UnitsPerMetre);
+            return Vector2.one * ((spot == Spot.Pan ? panRadius : spot == Spot.Bath ? (float)Kitchen.BathRadius : spot == Spot.Steamer ? (float)Kitchen.SteamerRadius : potRadius) * SceneScale.UnitsPerMetre);
         }
 
         bool IsOverPot(KitchenPiece piece)

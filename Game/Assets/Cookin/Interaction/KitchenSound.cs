@@ -66,7 +66,7 @@ namespace Cookin.Interaction
             sizzle = Mathf.Clamp01(Mathf.Sqrt((float)(food * 1000.0 / 0.05)) * 0.5f);
             Kitchen kitchen = cookery.Kitchen;
             boil = cookery.Speed > 0 ? Mathf.Max(cookery.Churn, 0.6f * Cookery.ChurnOf(kitchen.Steamer.Water)) : 0f;
-            fan = cookery.Speed == 0 ? 0f : kitchen.AirFryer.IsOn ? 1f : kitchen.Oven.IsOn && kitchen.Oven.FanOn ? 0.4f : 0f;
+            fan = cookery.Speed == 0 ? 0f : kitchen.AirFryer.IsOn ? 1f : kitchen.Microwave.IsOn ? 0.5f : kitchen.Oven.IsOn && kitchen.Oven.FanOn ? 0.4f : 0f;
             foreach (KitchenPiece piece in worktop.Pieces)
             {
                 if (piece.Knock > 0.15f)

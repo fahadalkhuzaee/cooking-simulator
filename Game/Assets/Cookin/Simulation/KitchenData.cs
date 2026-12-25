@@ -89,6 +89,21 @@ namespace Cookin.Simulation
         public static PhysicalValue FryerHeat => new PhysicalValue(1300.0, "J/K", "Worked out from 3 minutes of preheating to 200 C, Coria-Hernandez 2023", "home air fryer", DataStatus.Estimated);
         public static PhysicalValue FryerLoss => new PhysicalValue(2.0, "W/K", Assumed, "home air fryer", DataStatus.Estimated);
         public static PhysicalValue FryerVenting => new PhysicalValue(0.005, "m3/s", Assumed, "home air fryer", DataStatus.Estimated);
+        public static PhysicalValue MicrowavePower => new PhysicalValue(1000.0, "W", Assumed, "highest setting of a home oven, as taken in by a litre of water", DataStatus.Estimated);
+        /// <summary>A little food takes in less than the full power: the share is 1 - exp(-uptake x litres).</summary>
+        public static PhysicalValue MicrowaveUptake => new PhysicalValue(14.7, "1/litre", "Housova & Hoke 2002, Czech J Food Sci 20:117-124, mean of four ovens (11.8 to 17.8)", "water, 50 to 1000 ml", DataStatus.Literature);
+        public static PhysicalValue MicrowaveVenting => new PhysicalValue(0.010, "m3/s", Assumed, "fan of a home microwave oven", DataStatus.Estimated);
+
+        /// <summary>Share of the grill's power that comes down as radiated heat onto the shelf. The rest warms the walls and the air.</summary>
+        public static PhysicalValue GrillShare => new PhysicalValue(0.60, "share", Assumed, "element under the roof of a home oven", DataStatus.Estimated);
+        /// <summary>Most ovens grill with the door ajar, so they lose more heat.</summary>
+        public static PhysicalValue GrillLoss => new PhysicalValue(9.0, "W/K", Assumed, "home electric oven with its door ajar", DataStatus.Estimated);
+        /// <summary>Over the pressure of the air outside, held by the valve.</summary>
+        public static PhysicalValue CookerPressure => new PhysicalValue(100000.0, "Pa", "Usual for home pressure cookers; Kawaguchi gives up to 2 kg/cm2 in all, 120 C", "home pressure cooker", DataStatus.Literature);
+        /// <summary>Time for most of the pressure to leave when the valve is opened.</summary>
+        public static PhysicalValue ReleaseTime => new PhysicalValue(20.0, "s", Assumed, "valve opened by hand", DataStatus.Estimated);
+        /// <summary>From stirred warm water through a plastic bag.</summary>
+        public static PhysicalValue BathTransfer => new PhysicalValue(150.0, "W/(m2 K)", Assumed, "food sealed in a bag in a stirred bath", DataStatus.Estimated);
         public static PhysicalValue PanLoss => new PhysicalValue(1.6, "W/K", Assumed, "open pan to the room", DataStatus.Estimated);
     }
 }

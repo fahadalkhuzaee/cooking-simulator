@@ -24,6 +24,7 @@ namespace Cookin.Tests
             public string Report = "";
             /// <summary>What the test judges. Its meaning differs per experiment.</summary>
             public double Value;
+            public double Other;
             public double[] Darkening;
         }
 
@@ -100,27 +101,46 @@ namespace Cookin.Tests
         static Result TenderCube(double millimetres)
         {
             FoodPiece cube = Shapes.Block(1, PotatoKind.AllRound, millimetres / 1000.0, millimetres / 1000.0, millimetres / 1000.0);
-            double done = 0.0;
+            double done = 0.0, late = 0.0, raw = 1.0, softened = 0.0, due = 60.0 * Tender[millimetres];
             Cook(cube, 2400.0, (_, __) => new Exposure(99.5, 20000.0), (t, grid) =>
             {
-                if (grid.ReadingAt(Middle(cube)).Firmness > Firm90) return false;
-                done = t / 60.0;
-                return true;
+                CellReading middle = grid.ReadingAt(Middle(cube));
+                // The study's own sum: softening from the temperature alone, without the firming of slowly warmed potato.
+                raw *= Math.Exp(-2.0 * CookingData.SofteningRate(middle.Temperature));
+                if (done == 0.0 && raw <= 0.1) done = t / 60.0;
+                if (softened == 0.0 && t >= due) softened = (1.0 - middle.Firmness) / (1.0 - CookingData.SoftestFirmness.Value);
+                if (middle.Firmness > Firm90) return false;
+                late = t / 60.0;
+                return done > 0.0 && softened > 0.0;
             }, 2.0);
-            return new Result { Value = done, Report = $"middle of a {millimetres} mm cube is tender after {F(done)} min" };
+            return new Result { Value = done, Other = softened, Report = $"middle of a {millimetres} mm cube is tender after {F(done)} min by the study's formula, {F(late)} min with firming" };
         }
 
-        /// <summary>Kasai 1998: minutes until the middle of a cube in water at 99.5 C is 90% softened.</summary>
-        [TestCase(10, 8.5)]
-        [TestCase(20, 12.6)]
-        [TestCase(30, 19.1)]
-        [TestCase(40, 27.7)]
-        public void CubesTurnTenderOnTime(double millimetres, double published)
+        /// <summary>Kasai 1998: minutes until the middle of a cube in water at 99.5 C is 90% softened, by the authors' own calculation.</summary>
+        static readonly Dictionary<double, double> Tender = new Dictionary<double, double> { [10] = 8.5, [20] = 12.6, [30] = 19.1, [40] = 27.7 };
+
+        /// <summary>Tests heat and timing. The authors left out that slowly warmed potato firms, so it is left out here too.</summary>
+        [TestCase(10)]
+        [TestCase(20)]
+        [TestCase(30)]
+        [TestCase(40)]
+        public void CubesTurnTenderOnTime(double millimetres)
         {
+            double published = Tender[millimetres];
             double done = Of($"cube {millimetres}").Value;
             TestContext.WriteLine($"published {F(published)} min, {F(100.0 * (done / published - 1.0))}%");
             Assert.That(done, Is.EqualTo(published).Within(6).Percent);
         }
+
+        /// <summary>The same with everything the simulation does. The authors' taste panel called potato cooked from 85 to 97% softened.</summary>
+        [TestCase(10)]
+        [TestCase(20)]
+        [TestCase(30)]
+        public void CubesAreCookedAtThePublishedTime(double millimetres) => Assert.That(Of($"cube {millimetres}").Other, Is.InRange(0.85, 0.97));
+
+        /// <summary>The middle of a large cube warms slowly and firms, so it is a little underdone by the panel's measure.</summary>
+        [Test]
+        public void KnownMissLargeCubeIsCookedTooLate() => Assert.That(Of("cube 40").Other, Is.InRange(0.80, 0.85));
 
         static readonly double[] Minutes = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11.6, 12.8, 14.8, 16.8, 20, 25, 30 };
 

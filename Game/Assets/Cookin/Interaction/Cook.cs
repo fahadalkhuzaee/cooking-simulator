@@ -174,10 +174,20 @@ namespace Cookin.Interaction
         /// <summary>Lifts the selected piece and holds it still in the air, or lets it fall.</summary>
         public void HoldOrLetGo()
         {
-            if (!Selected || dragged) return;
+            if (!Selected || dragged || UnderLid(false)) return;
             if (Selected.Held) Selected.Hold(false);
             else PickUp(Selected);
         }
+
+        /// <summary>Food cannot go in or out of the steamer while there is pressure in it.</summary>
+        bool UnderLid(bool goingIn)
+        {
+            if (cookery.Kitchen.Steamer.CanOpen || !goingIn && !chosen.Any(piece => worktop.PlaceOf(piece) == Place.Steamer)) return false;
+            SayShut();
+            return true;
+        }
+
+        void SayShut() => hud.Say("The lid is shut. Let the steam out first, then wait for the pressure to drop.");
 
         static void PickUp(KitchenPiece piece)
         {
@@ -187,6 +197,7 @@ namespace Cookin.Interaction
 
         public void TurnSelected(Quaternion turn)
         {
+            if (UnderLid(false)) return;
             if (!Selected.Held) PickUp(Selected);
             Selected.Turn(turn);
         }
@@ -217,18 +228,18 @@ namespace Cookin.Interaction
         /// <summary>Puts the chosen pieces in the pot, in the pan, on the scale and so on.</summary>
         public void Send(Place to)
         {
-            if (chosen.Count == 0 || worktop.Busy) return;
+            if (chosen.Count == 0 || worktop.Busy || UnderLid(to == Place.Steamer)) return;
             LetGo();
             worktop.Send(chosen, to);
             IHeater heater = cookery.Kitchen.HeaterAt(Worktop.SpotFor(to));
-            if (heater != null && !heater.IsOn && heater.Temperature < 40.0) hud.Say($"In the {heater.Name.ToLowerInvariant()}. It is still off and cold.");
+            if (heater != null && !heater.IsOn && heater.Temperature < 40.0) hud.Say($"In the {heater.Name.ToLowerInvariant()}. It is still off{(to == Place.Microwave ? "" : " and cold")}.");
             if (to == Place.Tray) return;
-            view.GoTo(heater == null ? Station.Board : to == Place.Pot || to == Place.Pan ? Station.Stove : Station.Oven);
+            view.GoTo(heater == null ? Station.Board : to == Place.Pot || to == Place.Pan ? Station.Stove : to == Place.Microwave || to == Place.Bath ? Station.Microwave : Station.Oven);
         }
 
         public void TurnOver(bool quarter)
         {
-            if (worktop.Busy || dragged) return;
+            if (worktop.Busy || dragged || UnderLid(false)) return;
             Vector3 right = eye.transform.right;
             right.y = 0f;
             foreach (KitchenPiece piece in chosen) worktop.TurnOver(piece, Quaternion.AngleAxis(quarter ? 90f : 180f, right.normalized));
@@ -370,6 +381,11 @@ namespace Cookin.Interaction
 
         void Grab(KitchenPiece piece, Vector3 at)
         {
+            if (!cookery.Kitchen.Steamer.CanOpen && worktop.PlaceOf(piece) == Place.Steamer)
+            {
+                SayShut();
+                return;
+            }
             dragged = piece;
             wasHeld = piece.Held;
             piece.Hold(true);

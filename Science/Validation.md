@@ -1,6 +1,34 @@
 # How the simulation compares with published experiments
 
-Run by `ValidationTests` and `OvenTests` on 25 December 2026, after phase P3. "Fitted" means the number was used to set the model, so it proves nothing. "Typical miss" is the root mean square difference. This is not a check against our own kitchen; that is phase P8.
+Run by `ValidationTests`, `OvenTests` and `InsideHeatTests` on 25 December 2026, after phase P4. "Fitted" means the number was used to set the model, so it proves nothing. "Typical miss" is the root mean square difference. This is not a check against our own kitchen; that is phase P8.
+
+## Microwave, grill, pressure and warm bath (phase P4)
+
+The numbers and what was fitted are described in `Research - microwave, grill, pressure and bath.md`. Rows marked * come from a separate calculation with the same code; the rest is run by the tests.
+
+| Experiment | Published | Simulated | Verdict |
+|---|---|---|---|
+| **Microwave, heat pattern** in a ball of 38 mm, middle to outside, against the average (exact calculation) | 8.2 / 4.2 / 1.4 / 1.1 / 0.7 | 7.6 / 3.9 / 1.5 / 0.9 / 0.7 | Within 18% everywhere. The smoothing was fitted here |
+| * Same in a ball of 80 mm, middle | 2.1 | 3.5 | **Known miss**, too hot in the middle |
+| **15 small potatoes, 774 W, one layer**, time to 100 C (Guelph thesis) | 80 s outside, 89 s in the middle of the dish | first 64 s, last 82 s | Fair, a little too fast. Not fitted |
+| * Two layers, the slowest | 147 s | 96 s | **Known miss**, too fast |
+| Three layers, the slowest | 308 s | 190 s | **Known miss**. Right that shaded potatoes take much longer, but the shade is too weak |
+| * Firmness after 6 min | about 0.1 of raw | 0.37 | **Known miss**. Steam pressure inside the food is not simulated |
+| **Strong radiated heat.** Water left in fries, 12 runs, walls 294 to 369 C (Kirmaci 2015) | 49 to 62% | typical miss 2.4 points, 0.4 too dry on average | Agrees. Measured to about 1.2 points. Not fitted. The fries were frozen, which we could only imitate |
+| * Their surface when leaving the oven | 114 to 133 C | 55 to 71 C | **Known miss** |
+| * Their middle in the hottest run | reaches 60 C after 61 cm of the belt | after 98 cm | **Known miss**, too slow, as in the very hot oven below |
+| **Warmed first, then boiled.** Softening speed after warming at 1 / 2 / 5 / 10 C per minute, against no warming (FSTR 29) | 0.31 / 0.40 / 0.56 / 0.81 | 0.29 / 0.44 / 0.70 / 0.85 | Agrees at 1, 2 and 10. At 5 it firms too little. Not fitted |
+| Held 10 min at 70 C first (Sato 2016) | 0.50 | 0.53 | Fitted |
+| **Pressure cooker**, boiling point at twice normal pressure | 120.2 C | 120.5 C | Agrees with the steam tables |
+| Time to the same softness in the middle as steaming (Shibukawa 1985, abstract only) | about half, outside softer | 12.2 against 15.4 min, 40 g potato, outside softer | Right direction, **saves too little** time. Whether their 150 g was one potato is not known |
+| **Grill** | no published curve could be opened | top dark at 194 C after 13 min, underside pale at 100 C | Physics only, **not compared** |
+| **Warm bath** | nothing compared but the firming above | | Heat transfer through the bag is assumed |
+
+**What got worse.** Firming also delays large cubes in boiling water, because their middle passes slowly through 55 to 80 C: a 30 mm cube is tender 6% later than published, a 40 mm cube 10% later. Two papers measured firming directly, and the cube times are a calculation that leaves it out, so firming stays in. The taste panel's limit suggests it may be a little too strong in large pieces.
+
+**An error found on the way.** A cell that had dried out completely could be left with a tiny negative amount of water by rounding, and the calculation then broke down. It was there before this phase and only showed under the grill. It is fixed and has a test.
+
+The change from the old steam formula to a better one moved a few results of phase P3 by up to 0.2 points. The overall score of the older comparisons stayed the same.
 
 ## Oven, air fryer and steam (phase P3)
 
@@ -52,7 +80,8 @@ Five got better, two stayed about the same and two got worse. **The studies cont
 
 | Experiment | Published | Simulated | Verdict |
 |---|---|---|---|
-| **Heat.** Middle of a cube turns tender at 99.5 C, 10 / 20 / 30 / 40 mm (Kasai 1998, the authors' own calculation, checked by a taste panel) | 8.5 / 12.6 / 19.1 / 27.7 min | 8.3 / 12.2 / 18.6 / 27.0 min | Within 3%. Same softening formula, so this tests heat and timing, not the formula |
+| **Heat.** Middle of a cube turns tender at 99.5 C, 10 / 20 / 30 / 40 mm (Kasai 1998, the authors' own calculation, checked by a taste panel) | 8.5 / 12.6 / 19.1 / 27.7 min | 8.3 / 12.2 / 18.6 / 27.0 min with the authors' formula | Within 3%. Tests heat and timing, not the formula |
+| The same cubes with everything the simulation does, share softened at those times. The taste panel called 85 to 97% cooked | 90% | 90 / 89 / 86 / 83% | **Worse since P4.** Slowly warmed potato now firms, which the authors left out. 10 to 30 mm still count as cooked, 40 mm is a **known miss**: 90% comes 10% late |
 | Middle of a raw cube put into still, hot water (Vidaurre 2015): 30 mm at 80 / 90 C after 5 min | 44.6 / 49.0 C | 46.1 / 52.6 C | Typical miss 0.9 / 2.2 C. Not fitted |
 | 20 mm at 80 / 90 C after 4.5 min | 65.9 / 73.7 C | 68.7 / 79.1 C | Typical miss 2.8 / 4.6 C, a little too fast. Not fitted |
 | Middle of a 30 mm cube heated from cold (Kasai 1998, thermometer) | curve | typical miss 8.5 C, worst 15.9 C too cold | **Known miss**, but see below |

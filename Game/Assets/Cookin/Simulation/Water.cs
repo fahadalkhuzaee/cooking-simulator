@@ -28,17 +28,28 @@ namespace Cookin.Simulation
 
         /// <summary>Air pressure at sea level, in Pa.</summary>
         public const double NormalPressure = 101325.0;
-        const double KelvinAtZero = 273.15, VapourGasConstant = 461.5;
+        internal const double KelvinAtZero = 273.15;
+        const double VapourGasConstant = 461.5;
 
-        /// <summary>Pressure of saturated steam in Pa. Magnus formula, good to about 0.5% from 0 to 100 C.</summary>
-        public static double SteamPressure(double celsius) => 610.94 * Math.Exp(17.625 * celsius / (celsius + 243.04));
+        /// <summary>Pressure of saturated steam in Pa. Buck's formula, within about 0.6% of the steam tables from 0 to 130 C.</summary>
+        public static double SteamPressure(double celsius) => 611.21 * Math.Exp((18.678 - celsius / 234.5) * celsius / (celsius + 257.14));
+
+        /// <summary>Growth of that pressure for each degree, as a share of it.</summary>
+        internal static double SteamPressureSlope(double celsius) => (4802.86 - celsius * (2.19309 + celsius / 234.5)) / ((celsius + 257.14) * (celsius + 257.14));
 
         /// <summary>Temperature at which steam of this pressure turns to water, in C. The same formula turned round.</summary>
         public static double DewPoint(double pressure)
         {
-            double log = Math.Log(Math.Max(pressure, 1.0) / 610.94);
-            return 243.04 * log / (17.625 - log);
+            // Almost dry food can ask for pressures far beyond where the formula ends. It then gets about 520 C.
+            double log = Math.Min(Math.Log(Math.Max(pressure, 1.0) / 611.21), 11.0), half = 0.5 * (18.678 - log);
+            return 234.5 * (half - Math.Sqrt(half * half - 257.14 / 234.5 * log));
         }
+
+        /// <summary>
+        /// Boiling point at another air pressure, in C, for something that boils at this temperature at sea level (Clausius-Clapeyron).
+        /// </summary>
+        public static double BoilingAt(double pressure, double atSeaLevel = 100.0) =>
+            1.0 / (1.0 / (atSeaLevel + KelvinAtZero) - Math.Log(pressure / NormalPressure) * VapourGasConstant / LatentHeat.Value) - KelvinAtZero;
 
         /// <summary>Weight of water vapour at this pressure, in kg/m3.</summary>
         public static double VapourDensity(double pressure, double celsius) => pressure / (VapourGasConstant * (celsius + KelvinAtZero));

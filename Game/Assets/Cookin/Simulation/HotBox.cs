@@ -11,6 +11,8 @@ namespace Cookin.Simulation
         /// <summary>Watts added for each degree below the chosen temperature.</summary>
         const double Eagerness = 400.0;
         const double Coolest = 40.0;
+        /// <summary>Stefan-Boltzmann constant, in W/(m2 K4).</summary>
+        const double Radiation = 5.670374e-8;
         /// <summary>Seconds for the air around the food to follow a change. Short, but long enough to keep the sums steady.</summary>
         const double Mixing = 10.0;
         /// <summary>Air is never cooled below about the temperature of wet food.</summary>
@@ -35,6 +37,10 @@ namespace Cookin.Simulation
         public double HighestTarget { get; }
         public bool IsOn { get; private set; }
         public bool FanOn { get; private set; }
+        /// <summary>True when the heat comes from a glowing element under the roof.</summary>
+        public bool GrillOn { get; private set; }
+        /// <summary>Radiated heat coming down onto the shelf from the grill, in W/m2.</summary>
+        public double GrillHeat => GrillOn ? Power * KitchenData.GrillShare.Value / (4.0 * HalfWidth * HalfDepth) : 0.0;
         public double Power { get; private set; }
         /// <summary>Pressure of the water vapour in its air, in Pa.</summary>
         public double Vapour { get; private set; }
@@ -84,6 +90,17 @@ namespace Cookin.Simulation
 
         public void SetFan(bool on) => FanOn = on || AlwaysBlows;
 
+        /// <summary>Changes between the grill and ordinary baking. Only an oven has a grill.</summary>
+        public void SetGrill(bool on) => GrillOn = on && HasTray;
+
+        /// <summary>How hot walls all round would have to be to radiate as much onto a surface as the walls and the grill do together, in C.</summary>
+        /// <param name="facing">Upward part of the direction the surface faces: 1 for the top, 0 for the sides, -1 for the underside.</param>
+        public double SeenFrom(double facing)
+        {
+            double kelvin = Temperature + Water.KelvinAtZero, grill = GrillHeat * 0.5 * (1.0 + facing) / Radiation;
+            return Math.Sqrt(Math.Sqrt(kelvin * kelvin * kelvin * kelvin + grill)) - Water.KelvinAtZero;
+        }
+
         /// <summary>Air around one piece, in C. Hot air comes in from the top, so the food on top gets the hottest.</summary>
         /// <param name="above">Share of the heat that is taken by the food above it, counting half of its own.</param>
         public double AirAt(double above) => Temperature - Drop * above;
@@ -118,12 +135,13 @@ namespace Cookin.Simulation
         /// <param name="steamGiven">Water that food gave to its air during this time, in kg.</param>
         public void Advance(double seconds, double heatTaken, double steamGiven)
         {
-            double lost = loss * (Temperature - KitchenData.RoomTemperature.Value);
+            double lost = (GrillOn && IsOn ? KitchenData.GrillLoss.Value : loss) * (Temperature - KitchenData.RoomTemperature.Value);
             Power = 0.0;
             if (IsOn)
             {
                 double wanted = lost + heatTaken / seconds + Math.Min(Eagerness, metalHeat / seconds) * (Target - Temperature);
-                Power = Math.Clamp(wanted, 0.0, fullPower);
+                // A grill glows at full power until the oven is too hot.
+                Power = GrillOn && Temperature < Target ? fullPower : Math.Clamp(wanted, 0.0, fullPower);
             }
             Temperature += ((Power - lost) * seconds - heatTaken) / metalHeat;
             double carries = airFlow * 353.0 / (Temperature + 273.15) * Water.AirHeat.Value;
@@ -137,12 +155,13 @@ namespace Cookin.Simulation
         }
 
         /// <summary>Puts back a saved state.</summary>
-        public void Restore(double temperature, double vapour, double target, bool isOn, bool fanOn)
+        public void Restore(double temperature, double vapour, double target, bool isOn, bool fanOn, bool grillOn = false)
         {
             Temperature = temperature;
             Vapour = vapour;
             Set(isOn, target);
             SetFan(fanOn);
+            SetGrill(grillOn);
         }
     }
 }
