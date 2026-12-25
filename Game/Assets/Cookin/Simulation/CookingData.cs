@@ -29,10 +29,11 @@ namespace Cookin.Simulation
         public static PhysicalValue StarchEnergy => new PhysicalValue(92000.0, "J/mol", Starch, "+-25 kJ/mol", DataStatus.Literature);
 
         /// <summary>
-        /// Fitted to one number: 10 mm factory fries turning golden after 5.84 min at 175 to 180 C. Thin slices of a sugary
+        /// Set so that 10 mm factory fries turn golden after about 5.84 min at 175 to 180 C, then checked against 20 colour
+        /// readings from the same report at 160 to 185 C: one straight line serves them all. Thin slices of a sugary
         /// potato (Abduh 2021, doi 10.3390/foods10102307) brown four times as fast; sugar makes the difference.
         /// </summary>
-        public static PhysicalValue BrowningAt150 => new PhysicalValue(2.5e-4, "1/s", "Fitted to Schuten 2004, WUR report 023, Table 3", "150 C surface", DataStatus.Estimated);
+        public static PhysicalValue BrowningAt150 => new PhysicalValue(2.5e-4, "1/s", "Fitted to Schuten 2004, WUR report 023, Table 3; checked against its Figure 2", "150 C surface", DataStatus.Estimated);
         public static PhysicalValue BrowningEnergy => new PhysicalValue(94850.0, "J/mol", "Sahin 2000, Eur Food Res Technol 211:165-168, abstract", "150 to 180 C oil", DataStatus.Literature);
 
         public static PhysicalValue WaterMovementAt50 => new PhysicalValue(4e-10, "m2/s", "Low end of Rahman & Kumar 2011 (3.9 to 8.6e-10, shrinkage included), fitted to the drying slab, see Science folder", "50 C, good to about a factor of 2", DataStatus.Estimated);

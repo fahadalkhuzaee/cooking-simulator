@@ -20,7 +20,7 @@ A cooking simulation tool where the result comes from physics, not from a script
 
 ## How accurate is it?
 
-Boiled cubes became tender within 3% of published times. Other comparisons are worse: thin slices in oil dry much too slowly and small pieces shrink too little, for example. Simulated oil is good to about a factor of two, because the published studies differ that much. All comparisons, including the misses, are in [Science/Validation.md](Science/Validation.md). The research notes behind the numbers are in the same folder.
+Boiled cubes became tender within 3% of published times. Other comparisons are worse: fries keep roughly the right amount of water (typically within a tenth of what they started with in the two best-controlled studies), but thin slices in oil dry much too slowly and small pieces shrink too little. Simulated oil is good to about a factor of two, because the published studies differ that much. All comparisons, including the misses, are in [Science/Validation.md](Science/Validation.md). The research notes behind the numbers are in the same folder.
 
 For now it only simulates potato, and it does not predict taste. More foods and more ways of cooking are planned, one step at a time.
 

@@ -14,6 +14,10 @@ wb = share of total mass, db = kg water per kg dry matter.
 | Oil 170 C, 10x10x5 mm strips, at 10/20/40/80/160/240 s | 250 / 345 / 570 / 440 / 313 / 212 | Huang 2023, Food Chem X 100605, Table 3. FT |
 | Oil 150-190 C, slices, top face | 300-335 | Sahin 1999, LWT 32:19-24. AB |
 | same, bottom face before / after crust | 450-480 / 70-150 | same |
+| Oil, fries, strongest bubbling, 140 / 180 C | 443 / 650 | Costa 1999, 2nd, in Ziaiifar 2008. **650 is used** |
+| Oil 185 C, raw 8 mm fries, at 30 s, then falling | 670, down to 85 | Ziaiifar 2008, pastel-00003693. FT |
+| Oil, thick cylinder, highest | 1100 | Hubbard and Farkas, 2nd, same thesis |
+| Oil 170-190 C, no bubbles | 250-300 | Miller 1994, Tseng 1996, 2nd, same thesis |
 | Pan with / without oil | 512 / 198 | Vine 2020, J Food Eng 275:109868. SN only, so **estimated** here |
 | Still air, whole effect incl. radiation, blocks of about 28 / 48 / 98 mm, 10 C difference | 16.9 / 14.9 / 12.9 | Hoke 2008, Czech J Food Sci 26:199-210. FT |
 
@@ -27,6 +31,8 @@ wb = share of total mass, db = kg water per kg dry matter.
 ## Crust
 
 - Conductivity 0.10-0.11 W/mK, measured on fried 5 mm discs at 180 C: Gholamibozanjani 2021, Foods 10:1679, doi 10.3390/foods10081679. FT.
+- **How a half-dry layer conducts** (phase P2): dry and wet part one behind the other, 1/k = wet/raw + (1 - wet)/crust. EST, follows from the crust growing inwards from the surface.
+- Crust 0.33 / 0.45 / 0.63 mm thick after 2 / 4 / 6 min at 185 C (Ziaiifar 2008). FT, FIG. Our cells are 1 mm, so the crust is always inside one or two of them.
 - Density 386 kg/m3, heat 1790 J/kgK: same, citing Farid & Chen 1998. 2nd.
 - Centre plateau while boiling 103 C; temperature starts to rise with 21 +- 5% of the first water left (about 0.6 db, average over the disc): same. FT.
 - Whole 5 mm slice in 150 C oil: conductivity 0.58 at 0 s, 0.42 at 120 s, 0.36 at 300 s: Sahin 1999, Int J Food Prop 2:151-161. FT.
@@ -55,6 +61,10 @@ wb = share of total mass, db = kg water per kg dry matter.
 ## Data to check the simulation against
 
 - **Frying, 5 mm slices, 150 C** (Sahin 1999, IJFP). Water % wb every 30 s from 0 to 300 s: 79.90, 75.71, 70.38, 64.67, 58.96, 55.28, 52.64, 51.45, 50.33, 49.43, 49.12. Oil 6.56% at 300 s. FT.
+- **Frying, raw 8x8x60 mm fries, oil within 1 C, food to oil 1:100** (Ziaiifar 2008, Figure 3). Water per kg of oil-free solids, 5.25 at the start, then at 60 / 120 / 180 / 240 s: 4.64 3.54 3.19 2.85 (140 C), 3.97 3.23 2.77 2.41 (155), 3.60 2.95 2.48 2.15 (170), 3.55 2.93 2.41 2.06 (185). FT, FIG. Volume falls by 35 to 39%, then stops.
+- **Frying, raw 6x6 mm cylinders** (Huang and Fu 2014, Czech J Food Sci 32:11). Water per kg of solids at 0 / 10 / 20 / 30 / 60 / 120 / 240 s: 3.97 3.25 2.7 2.3 1.7 1.5 1.0 (160 C), 3.9 2.95 2.1 1.6 1.25 1.1 0.3 (190 C). FT, FIG.
+- **Cubes in still, hot water, middle, C** (Vidaurre 2015, thesis, repositorio.lamolina.edu.pe). From 21.5 C, at 60 / 120 / 180 / 240 / 300 s: 21.76 23.82 28.98 36.76 44.55 (30 mm, 80 C), 21.85 24.12 30.54 39.83 49.02 (30 mm, 90 C). At 60 / 120 / 180 / 240 / 270 s: 23.59 37.28 51.85 62.15 65.93 (20 mm, 80 C), 25.13 42.36 58.53 69.69 73.71 (20 mm, 90 C). FT. The probe was 3 mm thick. The column for 30 mm at 70 C does not look like raw readings and is not used.
+- **Heat spreading through potato** changes only a few percent from 40 to 90 C (1.40 to 1.46e-7 m2/s, same thesis), so cooking does not make potato conduct much better.
 - **Frying, 10x10x5 mm, 170 C** (Huang 2023): see the browning file.
 - **Fries 10x12x30 mm, 190 C** (Lioumbas 2024): just over 35% of the first water lost at 4 min, over 38% at 6 min. FT.
 - **Air drying, 51 C, 1 m/s, about 8% humidity, slabs about 30x40 mm** (Boutelba 2018). Grams at minutes:

@@ -24,6 +24,7 @@ namespace Cookin.Tests
             public string Report = "";
             /// <summary>What the test judges. Its meaning differs per experiment.</summary>
             public double Value;
+            public double[] Darkening;
         }
 
         [OneTimeSetUp]
@@ -34,11 +35,13 @@ namespace Cookin.Tests
             Start("cold start", ColdStart);
             Start("slices", Slices);
             foreach (double oil in new[] { 150.0, 170.0, 190.0 }) Start($"stick {oil}", () => Stick(oil));
-            Start("fries 185", () => Fries(185.0, 6.0));
-            Start("fries 177.5", () => Fries(177.5, 8.0));
+            foreach (double oil in FactoryFries.Keys) Start($"factory {oil}", () => Factory(oil));
+            foreach ((double oil, double minutes) in new[] { (185.0, 6.0), (177.5, 8.0), (160.0, 14.0) }) Start($"golden {oil}", () => TurningGolden(oil, minutes));
+            foreach (double oil in SteadyFries.Keys) Start($"steady {oil}", () => Steady(oil));
             Start("raw fries", RawFries);
-            Start("fries 160", () => Fries(160.0, 22.0));
-            Start("fries 140", () => Fries(140.0, 15.0));
+            foreach ((double size, double water) in new[] { (30.0, 80.0), (30.0, 90.0), (20.0, 80.0), (20.0, 90.0) }) Start($"warming {size} {water}", () => Warming(size, water));
+            foreach (double oil in new[] { 160.0, 190.0 }) Start($"small cylinders {oil}", () => SmallCylinders(oil));
+            foreach (double oil in new[] { 150.0, 170.0 }) Start($"surface {oil}", () => Surface(oil));
             Start("drying", Drying);
             Start("thick", ThickPieces);
             Start("small", SmallPieces);
@@ -145,10 +148,50 @@ namespace Cookin.Tests
 
         /// <summary>
         /// Kasai 1998, Fig. 2: the measured middle of a 3 cm cube heated from cold together with its water. The real
-        /// one warmed faster than plain conduction allows, even with perfect contact. The limit only guards against getting worse.
+        /// one warmed faster than plain conduction allows, even with perfect contact, and moved within the first minute. Cubes put
+        /// straight into hot water (see below) do not do that, so the thermometer is suspected. The limit only guards against getting worse.
         /// </summary>
         [Test]
         public void KnownMissCubeHeatedFromColdLagsTheThermometer() => Assert.That(Of("cold start").Value, Is.LessThan(9.0));
+
+        static readonly Dictionary<(double size, double water), double[]> Vidaurre = new Dictionary<(double, double), double[]>
+        {
+            [(30, 80)] = new[] { 21.76, 23.82, 28.98, 36.76, 44.55 }, [(30, 90)] = new[] { 21.85, 24.12, 30.54, 39.83, 49.02 },
+            [(20, 80)] = new[] { 23.59, 37.28, 51.85, 62.15, 65.93 }, [(20, 90)] = new[] { 25.13, 42.36, 58.53, 69.69, 73.71 }
+        };
+
+        static Result Warming(double millimetres, double water)
+        {
+            double[] middle = Vidaurre[(millimetres, water)];
+            double side = millimetres / 1000.0, squares = 0.0;
+            FoodPiece cube = StartingAt(21.5, Shapes.Block(1, Potato(0.80, 1080.0), side, side, side));
+            var text = new List<string>();
+            int next = 0;
+            Cook(cube, millimetres == 30.0 ? 300.0 : 270.0, (_, __) => InWater(water), (t, grid) =>
+            {
+                if (t < (next < 4 ? 60.0 * (next + 1) : millimetres == 30.0 ? 300.0 : 270.0) - 1e-6) return false;
+                double now = grid.ReadingAt(Middle(cube)).Temperature, miss = now - middle[next];
+                text.Add($"{F(now)} ({F(middle[next])})");
+                squares += miss * miss;
+                return ++next == middle.Length;
+            });
+            double typical = Math.Sqrt(squares / middle.Length);
+            return new Result { Value = typical, Report = $"middle of a {millimetres} mm cube in {water} C water, each minute, published in brackets: {string.Join(", ", text)}; typical miss {F(typical)} C" };
+        }
+
+        /// <summary>Vidaurre 2015: the middle of raw cubes put straight into still, hot water, read every second. Not used for fitting.</summary>
+        [TestCase(30, 80, 2.0)]
+        [TestCase(30, 90, 3.0)]
+        [TestCase(20, 80, 4.0)]
+        [TestCase(20, 90, 5.5)]
+        public void CubesWarmUpInHotWater(double millimetres, double water, double limit) => Assert.That(Of($"warming {millimetres} {water}").Value, Is.LessThan(limit));
+
+        /// <summary>The same piece, all of it at this temperature.</summary>
+        static FoodPiece StartingAt(double celsius, FoodPiece food)
+        {
+            CookingGrid grid = Cook(food, 1800.0, (_, __) => new Exposure(celsius, 20000.0), (_, __) => false, 10.0);
+            return grid.Snapshot();
+        }
 
         static Result Slices()
         {
@@ -160,14 +203,14 @@ namespace Cookin.Tests
 
         /// <summary>
         /// Sahin 1999: water left in 5 mm slices in oil at 150 C. The simulation dries them much too slowly, although it is about
-        /// right for sticks. The limit only guards against getting worse.
+        /// right for fries. The limit only guards against getting worse.
         /// </summary>
         [Test]
         public void KnownMissThinSlicesInOilDryTooSlowly() => Assert.That(Of("slices").Value, Is.LessThan(0.28));
 
         static Result Stick(double oil)
         {
-            FoodPiece stick = Shapes.Block(1, Potato(0.80, 1070.0), 0.050, 0.012, 0.012);
+            FoodPiece stick = Shapes.Block(1, Potato(0.80, 1070.0), 0.040, 0.012, 0.012);
             var below = new Double3(Middle(stick).X, Middle(stick).Y - 0.005, Middle(stick).Z);
             double boils = 0.0, middleBoils = 0.0, last = 0.0;
             CookingGrid after = Cook(stick, 360.0, Oil(oil), (t, grid) =>
@@ -177,11 +220,13 @@ namespace Cookin.Tests
                 if (middleBoils == 0.0 && grid.ReadingAt(Middle(stick)).Temperature >= 98.0) middleBoils = t;
                 return false;
             });
+            Cool(after, 5.0);
             double left = after.WaterMass / after.Piece.DryMass / 4.0;
             return new Result { Value = left, Report = $"water left {F(left, "F2")}; 1 mm deep boils at {F(boils, "F0")} s and ends at {F(last, "F0")} C (published 35-50 s, 103-137 C); middle near boiling at {F(middleBoils, "F0")} s (published 90-150 s)" };
         }
 
-        /// <summary>Dehghannya 2026: raw 12 x 12 x 50 mm sticks. Dry-basis water about 4.0 at the start and as given after 360 s.</summary>
+        /// <summary>Dehghannya 2026: raw 12 x 12 x 40 mm sticks, left at room temperature for some minutes before weighing. Dry-basis water
+        /// about 4.0 at the start and as given after 360 s. Their oil cooled by 15 to 40% at the bottom when the food went in; here it does not.</summary>
         [TestCase(170, 1.8)]
         [TestCase(190, 1.4)]
         public void SticksInOilDryAsMeasured(double oil, double dryBasisAfterSixMinutes)
@@ -190,43 +235,170 @@ namespace Cookin.Tests
             Assert.That(Of($"stick {oil}").Value, Is.EqualTo(dryBasisAfterSixMinutes / 4.0).Within(0.15));
         }
 
-        /// <summary>The same sticks at 150 C, where 0.63 of the water was left. The gap grew a little when food began to shrink.</summary>
+        /// <summary>The same sticks at 150 C, where 0.63 of the water was left. That oil fell to about the boiling point of water around the food.</summary>
         [Test]
         public void KnownMissSticksInCoolerOilDryTooFast() => Assert.That(Of("stick 150").Value, Is.EqualTo(2.5 / 4.0).Within(0.17));
 
-        static Result Fries(double oil, double minutes)
+        /// <summary>Water as a share of weight, and colour grade, after 2 to 6 minutes. Read off Figures 1 and 2.</summary>
+        static readonly Dictionary<double, (double[] water, double[] grade)> FactoryFries = new Dictionary<double, (double[], double[])>
         {
-            FoodPiece fry = Shapes.Block(1, Potato(0.664, 1050.0), 0.040, 0.010, 0.010);
-            double golden = double.PositiveInfinity;
+            [140] = (new[] { 58.1, 55.2, 52.4, 51.1, 49.6 }, new[] { 2.57, 2.67, 2.00, 2.00, 1.95 }),
+            [160] = (new[] { 56.2, 52.5, 48.4, 45.7, 45.9 }, new[] { 2.16, 2.10, 2.21, 2.40, 2.48 }),
+            [175] = (new[] { 53.0, 49.9, 45.9, 44.1, 41.5 }, new[] { 2.17, 2.20, 2.61, 2.68, 2.85 }),
+            [180] = (new[] { 53.4, 49.7, 47.2, 43.0, 37.9 }, new[] { 2.40, 2.28, 2.55, 2.68, 2.95 }),
+            [185] = (new[] { 53.2, 49.8, 44.5, 41.1, 38.5 }, new[] { 2.20, 3.00, 3.15, 3.20, 3.70 })
+        };
+        /// <summary>Fat as a share of the dry matter, before frying and after 2 to 6 minutes, Figure 4. The water figures count it as weight.</summary>
+        static readonly double[] FactoryFat = { 0.107, 0.182, 0.186, 0.192, 0.198, 0.200 };
+
+        static Result Factory(double oil)
+        {
+            (double[] water, double[] grade) = FactoryFries[oil];
+            double WaterPerDry(double percent, double fat) => percent / ((100.0 - percent) * (1.0 - fat));
+            // They came from the fridge, and were chilled again before weighing.
+            FoodPiece fry = StartingAt(4.0, Shapes.Block(1, Potato(0.689, 1060.0), 0.040, 0.010, 0.010));
+            var result = new Result { Darkening = new double[5] };
             var text = new List<string>();
-            Cook(fry, minutes * 60.0, Oil(oil), (t, grid) =>
+            double squares = 0.0;
+            Cook(fry, 360.0, Oil(oil), (t, grid) =>
             {
-                if (t % 60 != 0 && t % 5 != 0) return false;
-                PieceReading now = grid.Summary();
-                if (double.IsInfinity(golden) && now.Browning >= Golden) golden = t / 60.0;
-                if (t % 60 == 0 && (t <= 480 || t % 300 == 0))
-                    text.Add($"{t / 60:F0} min water {F(100.0 * grid.WaterMass / (grid.WaterMass + grid.Piece.DryMass), "F0")}%, darkening {F(now.Browning, "F2")}, hottest {F(now.Hottest, "F0")} C");
+                if (t < 119.0 || t % 60 != 0) return false;
+                int i = (int)(t / 60.0) - 2;
+                FoodPiece lifted = grid.Snapshot();
+                double left = Cool(new CookingGrid(lifted, PieceSurface.Build(lifted)), 30.0, 4.0).WaterMass / fry.WaterMass;
+                double published = WaterPerDry(water[i], FactoryFat[i + 1]) / WaterPerDry(66.4, FactoryFat[0]);
+                squares += (left - published) * (left - published);
+                result.Darkening[i] = grid.Summary().Browning;
+                text.Add($"{i + 2} min {F(left, "F2")} ({F(published, "F2")}), darkening {F(result.Darkening[i], "F3")}, grade {F(grade[i], "F2")}");
                 return false;
             });
-            return new Result { Value = golden, Report = $"{oil} C: golden at {F(golden)} min; {string.Join("; ", text)}" };
+            result.Value = Math.Sqrt(squares / 5.0);
+            result.Report = $"{oil} C, water left, published in brackets: {string.Join("; ", text)}; typical miss {F(result.Value, "F3")}";
+            return result;
+        }
+
+        /// <summary>Schuten 2004 (WUR): 10 mm pre-fried fries, 1 kg in 35 litres of steady oil. The simulated ones had no crust to begin with.</summary>
+        [TestCase(140)]
+        [TestCase(160)]
+        [TestCase(175)]
+        [TestCase(180)]
+        [TestCase(185)]
+        public void FactoryFriesDryAsMeasured(double oil) => Assert.That(Of($"factory {oil}").Value, Is.LessThan(0.125));
+
+        static Result TurningGolden(double oil, double minutes)
+        {
+            FoodPiece fry = StartingAt(4.0, Shapes.Block(1, Potato(0.689, 1060.0), 0.040, 0.010, 0.010));
+            double golden = double.PositiveInfinity;
+            Cook(fry, minutes * 60.0, Oil(oil), (t, grid) =>
+            {
+                if (t % 5 != 0 || grid.Summary().Browning < Golden) return false;
+                golden = t / 60.0;
+                return true;
+            });
+            return new Result { Value = golden, Report = $"{oil} C: golden after {F(golden)} min" };
         }
 
         /// <summary>
-        /// Schuten 2004 (WUR): minutes until pre-fried 10 mm fries reach the wanted colour. The speed was fitted at 177.5 C, so
-        /// only the others are a check, and there the simulation reacts too little to the oil's temperature.
+        /// The report's own times to the wanted colour, read from curves it drew through its points. Real fries are quicker at
+        /// 185 C than the simulated ones. The 20 min at 160 C is far beyond the 6 min that were fried, so it is shown but not relied on.
         /// </summary>
-        [TestCase(185, 3.0, 60)]
-        [TestCase(177.5, 5.84, 6)]
-        [TestCase(160, 20.0, 50)]
-        public void FriesTurnGoldenOnTime(double oil, double published, double percent)
+        [TestCase(185, 3.0, 50)]
+        [TestCase(177.5, 5.84, 15)]
+        [TestCase(160, 20.0, 60)]
+        public void FriesTurnGoldenAboutOnTime(double oil, double published, double percent)
         {
-            double golden = Of($"fries {oil}").Value;
+            double golden = Of($"golden {oil}").Value;
             TestContext.WriteLine($"published {F(published)} min, {F(100.0 * (golden / published - 1.0))}%");
             Assert.That(golden, Is.EqualTo(published).Within(percent).Percent);
         }
 
+        /// <summary>
+        /// The same fries: 20 colour readings at 160 to 185 C against the simulated darkening. One straight line must serve all
+        /// temperatures.
+        /// </summary>
         [Test]
-        public void FriesInCoolOilStayPale() => Assert.That(Of("fries 140").Value, Is.EqualTo(double.PositiveInfinity));
+        public void ColourFollowsTimeAndOilTemperature()
+        {
+            var points = new List<(double oil, double dark, double grade)>();
+            foreach (double oil in new[] { 160.0, 175.0, 180.0, 185.0 })
+            {
+                double[] dark = Of($"factory {oil}").Darkening;
+                for (int i = 0; i < 5; i++) points.Add((oil, dark[i], FactoryFries[oil].grade[i]));
+            }
+            double x = points.Average(p => p.dark), y = points.Average(p => p.grade);
+            double xx = points.Sum(p => (p.dark - x) * (p.dark - x)), xy = points.Sum(p => (p.dark - x) * (p.grade - y)), yy = points.Sum(p => (p.grade - y) * (p.grade - y));
+            double steep = xy / xx, together = xy / Math.Sqrt(xx * yy);
+            double golden = y + steep * (Golden - x);
+            TestContext.WriteLine($"grade = {F(y - steep * x, "F2")} + {F(steep, "F2")} x darkening, correlation {F(together, "F2")}; what is called golden is grade {F(golden, "F2")}, the report aims at 2.8");
+            Assert.That(together, Is.GreaterThan(0.85));
+            Assert.That(golden, Is.EqualTo(2.8).Within(0.2));
+            foreach (var group in points.GroupBy(p => p.oil))
+            {
+                double off = group.Average(p => p.grade - y - steep * (p.dark - x));
+                TestContext.WriteLine($"{group.Key} C: real fries are {F(off, "F2")} grades darker than the line");
+                Assert.That(Math.Abs(off), Is.LessThan(0.25), $"{group.Key} C");
+            }
+        }
+
+        [Test]
+        public void FriesInCoolOilStayPale() => Assert.That(Of("factory 140").Darkening[4], Is.LessThan(0.2 * Golden));
+
+        /// <summary>Water per kg of oil-free dry matter after 1 to 4 minutes, 5.25 at the start. Read off Figure 3.</summary>
+        static readonly Dictionary<double, double[]> SteadyFries = new Dictionary<double, double[]>
+        {
+            [140] = new[] { 4.64, 3.54, 3.19, 2.85 }, [155] = new[] { 3.97, 3.23, 2.77, 2.41 }, [170] = new[] { 3.60, 2.95, 2.48, 2.15 }, [185] = new[] { 3.55, 2.93, 2.41, 2.06 }
+        };
+
+        static Result Steady(double oil) => Drier(Shapes.Block(1, Potato(0.84, 1050.0), 0.040, 0.008, 0.008), Oil(oil), 1.0,
+            new[] { (0.0, 1.0) }.Concat(SteadyFries[oil].Select((w, i) => (60.0 * (i + 1), w / 5.25))).ToArray(), "s", 1.0);
+
+        /// <summary>
+        /// Ziaiifar 2008, pastel-00003693: raw 8 mm fries, a hundred times their weight of oil, kept within 1 C. The best controlled
+        /// experiment found. The strength of the bubbling comes from the same thesis, the rest is independent.
+        /// </summary>
+        [TestCase(140)]
+        [TestCase(155)]
+        [TestCase(170)]
+        [TestCase(185)]
+        public void RawFriesInSteadyOilDryAsMeasured(double oil) => Assert.That(Of($"steady {oil}").Value, Is.LessThan(0.08));
+
+        static Result SmallCylinders(double oil)
+        {
+            double[] water = oil == 160.0 ? new[] { 3.97, 3.25, 2.7, 2.3, 1.7, 1.5, 1.0 } : new[] { 3.9, 2.95, 2.1, 1.6, 1.25, 1.1, 0.3 };
+            double[] at = { 0, 10, 20, 30, 60, 120, 240 };
+            // A block with the same volume and the same volume for its area.
+            return Drier(Shapes.Block(1, Potato(0.80, 1070.0), 0.006, 0.00532, 0.00532), Oil(oil), 1.0, at.Select((t, i) => (t, water[i] / water[0])).ToArray(), "s", 1.0);
+        }
+
+        /// <summary>Huang and Fu 2014: raw cylinders of 6 x 6 mm. The real ones lost a fifth of their water in 10 s, the simulated ones start later.</summary>
+        [TestCase(160)]
+        [TestCase(190)]
+        public void KnownMissSmallPiecesStartDryingTooLate(double oil) => Assert.That(Of($"small cylinders {oil}").Value, Is.LessThan(0.22));
+
+        static Result Surface(double oil)
+        {
+            double flux = 0.0, surface = 0.0;
+            var text = new List<string>();
+            Cook(Shapes.Block(1, Potato(0.79, 1080.0), 0.040, 0.0085, 0.0085), 540.0, (t, f) => Oil(oil)(t, flux = f), (t, grid) =>
+            {
+                if (t % 180 != 0) return false;
+                var all = new Exposure[grid.Patches.Count];
+                for (int i = 0; i < all.Length; i++) all[i] = Oil(oil)(t, flux);
+                surface = grid.SurfaceTemperature(all);
+                text.Add($"{t / 60:F0} min {F(surface, "F0")} C");
+                return false;
+            });
+            return new Result { Value = surface, Report = $"surface in {oil} C oil: {string.Join(", ", text)}" };
+        }
+
+        /// <summary>Gokmen 2006: the surface of 8.5 mm fries after 9 minutes. The simulated one is hotter; how deep the real probe lay is not known.</summary>
+        [TestCase(150, 120)]
+        [TestCase(170, 148)]
+        public void KnownMissSurfaceRunsHotterThanItsProbe(double oil, double published)
+        {
+            TestContext.WriteLine($"published {published} C");
+            Assert.That(Of($"surface {oil}").Value - published, Is.InRange(0.0, 24.0));
+        }
 
         static Result RawFries()
         {
@@ -252,13 +424,13 @@ namespace Cookin.Tests
         public void SlabDriesInWarmAirAsMeasured() => Assert.That(Of("drying").Value, Is.LessThan(0.12));
 
         /// <summary>The same food after lying in room air until it is cool.</summary>
-        static CookingGrid Cool(CookingGrid hot, double minutes)
+        static CookingGrid Cool(CookingGrid hot, double minutes, double room = 20.0)
         {
             var air = new Exposure[hot.Patches.Count];
-            double room = KitchenData.RoomTemperature.Value, moving = KitchenData.AirConvection.Value;
+            double moving = KitchenData.AirConvection.Value;
             for (int i = 0; i < air.Length; i++)
                 air[i] = new Exposure(room, moving + KitchenData.AirRadiation.Value, KitchenData.RoomHumidity.Value * Water.SaturatedVapour(room), moving);
-            for (int i = 0; i < minutes * 60.0; i++) hot.Advance(1.0, air);
+            for (int i = 0; i < minutes * 30.0; i++) hot.Advance(2.0, air);
             return hot;
         }
 

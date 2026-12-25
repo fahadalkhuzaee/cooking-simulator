@@ -29,9 +29,10 @@ namespace Cookin.Simulation
         }
 
         public static PhysicalValue CalmOilTransfer => new PhysicalValue(250.0, "W/(m2 K)", Strips, "170 C, first seconds; two other studies agree", DataStatus.Literature);
-        public static PhysicalValue BubblingOilTransfer => new PhysicalValue(570.0, "W/(m2 K)", Strips, "170 C, strongest bubbling at 40 s", DataStatus.Literature);
+        /// <summary>Studies of fries and slices put the peak at 570 to 670; one of a thick cylinder says 1100.</summary>
+        public static PhysicalValue BubblingOilTransfer => new PhysicalValue(650.0, "W/(m2 K)", "Costa 1999, quoted by Ziaiifar 2008, pastel-00003693, who measured 670 at 185 C", "180 C, fries, strongest bubbling", DataStatus.Literature);
         /// <summary>Steam leaving each square metre when oil bubbles that strongly.</summary>
-        public static PhysicalValue FullBubbling => new PhysicalValue(0.013, "kg/(m2 s)", "Worked out from the heat flowing at 40 s in " + Strips, "170 C", DataStatus.Estimated);
+        public static PhysicalValue FullBubbling => new PhysicalValue(0.009, "kg/(m2 s)", "Worked out from the water 8 mm fries lost in their first minute, Ziaiifar 2008, Figure 3", "170 to 185 C", DataStatus.Estimated);
         public static PhysicalValue OiledContactTransfer => new PhysicalValue(500.0, "W/(m2 K)", "Vine 2020, J Food Eng 275:109868, seen only in a search result", "potato slices on a hot plate", DataStatus.Estimated);
         public static PhysicalValue DryContactTransfer => new PhysicalValue(200.0, "W/(m2 K)", "Vine 2020, J Food Eng 275:109868, seen only in a search result", "potato slices on a hot plate", DataStatus.Estimated);
 

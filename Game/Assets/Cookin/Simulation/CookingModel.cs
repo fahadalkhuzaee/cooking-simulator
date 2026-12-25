@@ -44,10 +44,11 @@ namespace Cookin.Simulation
 
             public double Conductivity(double celsius, double moisture)
             {
-                // Conductivity falls slowly at first and quickly at the end, as in the frying slices of Sahin 1999.
-                double wet = Math.Sqrt(Math.Min(Math.Max(moisture / RawMoisture, 0.0), 1.0));
+                // A layer that is partly dry has its dry side towards the heat and its wet side behind it, so heat must cross
+                // both, one after the other. That lets a crust shelter the food long before the whole layer is dry.
+                double wet = Math.Min(Math.Max(moisture / RawMoisture, 0.0), 1.0);
                 double raw = ConductivityAtZero + ConductivitySlope * Math.Min(celsius, 100.0);
-                return CrustConductivity + wet * (raw - CrustConductivity);
+                return 1.0 / (wet / raw + (1.0 - wet) / CrustConductivity);
             }
         }
 
