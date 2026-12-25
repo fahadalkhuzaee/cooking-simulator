@@ -28,18 +28,17 @@ namespace Cookin.Interaction
         {
             Spot spot = isPan ? Spot.Pan : Spot.Pot;
             Vessel vessel = cookery.VesselAt(spot);
-            double sunk = 0.0, foodSteam = 0.0;
+            double foodSteam = 0.0;
             foreach (KitchenPiece piece in worktop.Pieces)
             {
                 if (cookery.SpotOf(piece) != spot) continue;
-                if (!isPan) sunk += piece.Reading.Volume * piece.Sunk;
-                if (piece.Cooking != null) foodSteam += piece.Cooking.SteamRate;
+                if (piece.Cooking != null) foodSteam += piece.Count * piece.Cooking.SteamRate;
             }
             bool running = cookery.Speed > 0;
             FoodSteam = running ? foodSteam : 0.0;
 
             liquid.enabled = vessel.Contents != Contents.Nothing && vessel.LiquidMass > 0.0;
-            float level = Mathf.Max((float)vessel.Level(sunk) * SceneScale.UnitsPerMetre, 0.006f);
+            float level = Mathf.Max((float)(isPan ? vessel.Level() : cookery.PotLevel) * SceneScale.UnitsPerMetre, 0.006f);
             Vector3 floor = cookery.FloorOf(spot);
             liquid.transform.position = floor + Vector3.up * level;
             Colour(liquid, vessel.Contents == Contents.Oil ? oil : water);

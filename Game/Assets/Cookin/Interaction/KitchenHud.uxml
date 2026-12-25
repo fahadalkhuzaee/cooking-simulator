@@ -1,8 +1,7 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements">
     <ui:Style src="KitchenHud.uss" />
-    <ui:VisualElement class="screen" picking-mode="Ignore">
-        <ui:VisualElement name="stroke" class="stroke" picking-mode="Ignore" />
-        <ui:VisualElement name="tags" class="stroke" picking-mode="Ignore" />
+    <ui:VisualElement name="screen" class="screen" picking-mode="Ignore">
+        <ui:VisualElement name="tags" class="over" picking-mode="Ignore" />
 
         <ui:VisualElement class="head" picking-mode="Ignore">
             <ui:VisualElement class="bar">
@@ -19,11 +18,12 @@
             <ui:Label name="slow" class="note" picking-mode="Ignore" />
             <ui:VisualElement name="panel" class="panel hidden">
                 <ui:Label name="title" class="title" />
+                <ui:VisualElement class="row"><ui:Label text="Pieces" class="name" /><ui:Label name="count" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Weight" class="name" /><ui:Label name="mass" class="value" /><ui:Label name="mass-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Volume" class="name" /><ui:Label name="volume" class="value" /><ui:Label name="volume-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Density" class="name" /><ui:Label name="density" class="value" /><ui:Label name="density-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Surface" class="name" /><ui:Label name="area" class="value" /><ui:Label text="from its shape" class="status" /></ui:VisualElement>
-                <ui:VisualElement class="row"><ui:Label text="Size" class="name" /><ui:Label name="size" class="value" /><ui:Label text="from its shape" class="status" /></ui:VisualElement>
+                <ui:VisualElement class="row"><ui:Label text="Size" class="name" /><ui:Label name="size" class="value" /><ui:Label text="of one piece" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Average" class="name" /><ui:Label name="temperature" class="value" /><ui:Label text="simulated" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Coldest" class="name" /><ui:Label name="coldest" class="value" /><ui:Label text="simulated" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Hottest" class="name" /><ui:Label name="hottest" class="value" /><ui:Label text="simulated" class="status" /></ui:VisualElement>
@@ -31,8 +31,7 @@
                 <ui:VisualElement class="row"><ui:Label text="Oil" class="name" /><ui:Label name="oil" class="value" /><ui:Label name="oil-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Inside" class="name" /><ui:Label name="softness" class="value" /><ui:Label name="softness-status" text="" class="status" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Outside" class="name" /><ui:Label name="browning" class="value" /><ui:Label name="browning-status" text="" class="status" /></ui:VisualElement>
-                <ui:VisualElement class="row"><ui:Label text="Came from" class="name" /><ui:Label name="parent" class="value" /></ui:VisualElement>
-                <ui:VisualElement class="row sum"><ui:Label text="All pieces" class="name" /><ui:Label name="total" class="value" /></ui:VisualElement>
+                <ui:VisualElement class="row sum"><ui:Label text="All food" class="name" /><ui:Label name="total" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Steam lost" class="name" /><ui:Label name="steam" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Oil taken up" class="name" /><ui:Label name="oil-taken" class="value" /></ui:VisualElement>
                 <ui:VisualElement class="row"><ui:Label text="Put in" class="name" /><ui:Label name="put-in" class="value" /></ui:VisualElement>
@@ -67,6 +66,21 @@
                     <ui:Slider name="ring-slider" low-value="40" high-value="180" />
                     <ui:Button name="no-probes" text="Take probes out" />
                 </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement name="drawer" class="drawer hidden">
+                <ui:Label text="Raw potato" class="heading" />
+                <ui:VisualElement name="drawer-kinds" class="choices" />
+                <ui:VisualElement name="drawer-cuts" class="choices" />
+                <ui:Label name="cut-size" class="small-print" />
+                <ui:VisualElement class="amount-row">
+                    <ui:TextField name="amount" max-length="8" />
+                    <ui:VisualElement name="drawer-units" class="choices" />
+                </ui:VisualElement>
+                <ui:Label name="amount-note" class="amount-note" />
+                <ui:Button name="bring-out" class="bring" text="Put on the board" />
+                <ui:Label text="Put away" class="heading" />
+                <ui:Label name="kept-empty" class="small-print" text="Nothing yet. Peelings and offcuts go here by themselves." />
+                <ui:ScrollView name="kept" class="kept-list" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -114,39 +128,8 @@
         <ui:VisualElement class="foot" picking-mode="Ignore">
             <ui:Label name="message" class="note message gone" picking-mode="Ignore" />
             <ui:Label name="hint" class="note" picking-mode="Ignore" />
-            <ui:VisualElement name="scoop-size" class="bar scoop hidden">
-                <ui:Slider name="scoop-slider" label="Scoop" />
-            </ui:VisualElement>
-            <ui:VisualElement name="send" class="send hidden" picking-mode="Ignore">
             <ui:VisualElement class="bar">
-                <ui:Label name="chosen" class="chosen-text" />
-                <ui:VisualElement class="gap" />
-                <ui:Button name="flip" text="Turn over" />
-                <ui:Button name="copy" text="Copy" />
-                <ui:Button name="all-here" text="Pick all here" />
-            </ui:VisualElement>
-            <ui:VisualElement class="bar">
-                <ui:Label text="Put in" class="chosen-text" />
-                <ui:Button name="to-pot" text="Pot" />
-                <ui:Button name="to-pan" text="Pan" />
-                <ui:Button name="to-oven" text="Oven" />
-                <ui:Button name="to-fryer" text="Air fryer" />
-                <ui:Button name="to-steamer" text="Steamer" />
-                <ui:Button name="to-microwave" text="Microwave" />
-                <ui:Button name="to-bath" text="Warm bath" />
-                <ui:VisualElement class="gap" />
-                <ui:Label text="or on" class="chosen-text" />
-                <ui:Button name="to-board" text="Board" />
-                <ui:Button name="to-scale" text="Scale" />
-                <ui:Button name="to-tray" text="Tray" />
-            </ui:VisualElement>
-            </ui:VisualElement>
-            <ui:VisualElement class="bar">
-                <ui:Button name="hand" text="1  Hand" />
-                <ui:Button name="knife" text="2  Knife" />
-                <ui:Button name="scoop" text="3  Scoop" />
-                <ui:Button name="peeler" text="4  Peeler" />
-                <ui:Button name="thermometer" text="5  Probe" />
+                <ui:Button name="drawer-button" text="Drawer" />
                 <ui:VisualElement class="gap" />
                 <ui:Button name="undo" text="Undo" />
                 <ui:Button name="go" text="Stove" />
@@ -158,6 +141,11 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <ui:VisualElement name="circle" class="circle hidden">
+            <ui:Label name="circle-middle" class="circle-middle" picking-mode="Ignore" />
+        </ui:VisualElement>
+        <ui:Label name="circle-note" class="circle-note hidden" picking-mode="Ignore" />
+
         <ui:VisualElement name="shade" class="shade hidden">
             <ui:VisualElement class="window">
                 <ui:VisualElement class="window-head">
@@ -167,8 +155,7 @@
                 <ui:VisualElement name="page-menu" class="page">
                     <ui:Button name="resume" class="big" text="Carry on" />
                     <ui:Button name="last-time" class="big" text="Continue where I left off" />
-                    <ui:Button name="open-food" class="big" text="New food and experiments" />
-                    <ui:Button name="open-challenges" class="big" text="Challenges" />
+                    <ui:Button name="open-food" class="big" text="Start over or set out an experiment" />
                     <ui:Button name="open-help" class="big" text="Help" />
                     <ui:VisualElement class="pair">
                         <ui:Button name="save" class="big half" text="Save kitchen" />
@@ -182,13 +169,10 @@
                     <ui:Label class="about" text="Made by AI: written by Claude, directed by a person. It can be wrong. Not advice on food safety." />
                 </ui:VisualElement>
                 <ui:VisualElement name="page-food" class="page">
-                    <ui:Label text="A fresh potato" class="heading" />
-                    <ui:VisualElement name="kinds" class="pair" />
-                    <ui:Slider name="potato-size" label="Length" low-value="0.7" high-value="1.3" class="setting" />
-                    <ui:Button name="bring" class="big" text="Bring this potato" />
+                    <ui:Button name="bring" class="big" text="Clear the kitchen and take one potato" />
                     <ui:Label text="Ready-made experiments" class="heading" />
                     <ui:ScrollView name="experiments" class="list" />
-                    <ui:Label text="This clears the kitchen. Undo brings it back." class="small-print" />
+                    <ui:Label text="Both clear the kitchen. Undo brings everything back." class="small-print" />
                 </ui:VisualElement>
                 <ui:VisualElement name="page-recipe" class="page">
                     <ui:ScrollView class="list tall"><ui:Label name="recipe-text" class="recipe" /></ui:ScrollView>
@@ -197,10 +181,6 @@
                         <ui:Button name="save-table" class="big half" text="Save graph numbers" />
                     </ui:VisualElement>
                     <ui:Label name="saved-where" class="small-print" />
-                </ui:VisualElement>
-                <ui:VisualElement name="page-challenges" class="page">
-                    <ui:ScrollView name="challenges" class="list tall" />
-                    <ui:Button name="forget" class="big" text="Start the challenges over" />
                 </ui:VisualElement>
                 <ui:VisualElement name="page-help" class="page">
                     <ui:ScrollView class="list tall"><ui:Label name="help-text" class="recipe" /></ui:ScrollView>

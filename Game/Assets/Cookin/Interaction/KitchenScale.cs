@@ -1,18 +1,16 @@
-using Cookin.Rendering;
+using Cookin.Simulation;
 using UnityEngine;
 
 namespace Cookin.Interaction
 {
     /// <summary>
-    /// Shows the total mass of whatever is resting on the plate, on a small pixel display that needs no font.
+    /// Shows the weight of the food on the plate, on a small pixel display that needs no font.
     /// </summary>
     public sealed class KitchenScale : MonoBehaviour
     {
-        const float Reach = 150f * SceneScale.UnitsPerMillimetre;
         const int Characters = 9, Width = Characters * 4 + 1, Height = 11;
 
         [SerializeField] Worktop worktop;
-        [SerializeField] Renderer plate;
         [SerializeField] Renderer display;
         [SerializeField] Color lit;
         [SerializeField] Color dark;
@@ -36,15 +34,9 @@ namespace Cookin.Interaction
 
         void Update()
         {
-            Bounds area = plate.bounds;
             Mass = 0.0;
             foreach (KitchenPiece piece in worktop.Pieces)
-            {
-                Vector3 centre = piece.CentreOfMass;
-                bool over = Mathf.Abs(centre.x - area.center.x) < area.extents.x && Mathf.Abs(centre.z - area.center.z) < area.extents.z
-                    && centre.y > area.max.y && centre.y < area.max.y + Reach;
-                if (over && !piece.Held) Mass += piece.Reading.Mass;
-            }
+                if (piece.Batch.Place == Place.Scale) Mass += piece.Count * piece.Reading.Mass;
             Draw(Worktop.Grams(Mass));
         }
 

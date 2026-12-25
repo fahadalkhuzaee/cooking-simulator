@@ -1,8 +1,10 @@
 # Cooking Simulator
 
-A cooking simulation tool where the result comes from physics, not from a script. Cut a potato into any shape, boil, steam, bake, grill, microwave, air-fry, pan-fry or deep-fry it, and see how heat and water move through that exact shape.
+A cooking simulation tool where the result comes from physics, not from a script. Choose a potato, a cut and a weight, then boil, steam, bake, grill, microwave, air-fry, pan-fry or deep-fry it, and see how heat and water move through that exact shape.
 
 **[Open it in your browser](https://fahadalkhuzaee.github.io/cooking-simulator/)** (desktop computer with a mouse recommended)
+
+![A potato on the board with the circular menu open, showing fifteen kinds of cut](images/menu.png)
 
 ![Two potato cubes in boiling water, opened to show the heat inside](images/heat-inside.png)
 
@@ -13,7 +15,9 @@ A cooking simulation tool where the result comes from physics, not from a script
 
 ## What it does
 
-- **Cut, scoop and peel** freely. Weight is counted exactly, so nothing appears or disappears.
+- **Prepare** by name and weight: 15 cuts with their usual kitchen sizes, from brunoise to wedges, in grams, kilograms, ounces or pounds. Weight is counted exactly, so nothing appears or disappears.
+- **Click any food** for a circular menu of what can be done with it: cut, peel, move, turn, divide, probe. What makes no sense is greyed out and says why.
+- **Keep** raw food, cut food, peelings and offcuts in a drawer.
 - **Cook** in a pot, a pan, an oven with a grill, an air fryer, a steamer that locks into a pressure cooker, a microwave or a warm bath. Heat, water loss, shrinking, oil uptake, crust, softening and browning are calculated through the food on a 1 mm grid.
 - **Measure** with a heat view, a look inside, up to four thermometers, a comparison table and graphs.
 - **Repeat** nine ready-made experiments, such as equal weights in three shapes.
@@ -29,9 +33,9 @@ For now it only simulates potato, and it does not predict taste. More foods and 
 | To do this | Do this |
 |---|---|
 | Look around | Right mouse drag to circle, wheel to zoom, middle mouse drag to slide |
-| Choose a tool | 1 hand, 2 knife, 3 scoop, 4 peeler, 5 thermometer |
-| Move food | Drag it with the hand |
-| Cut | Draw a line across the food with the knife |
+| Take out food | Open the drawer (D), choose a cut and a weight |
+| Cut, peel, move, turn, divide, probe | Click the food, then choose from the circle |
+| Choose several portions | Ctrl + click, or Ctrl + A for all |
 | Go to the stove, the oven or the microwave | V |
 | Undo | Backspace |
 | Save, load | F5, F9 (kept in your browser, on your computer) |

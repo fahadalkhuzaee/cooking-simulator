@@ -21,11 +21,10 @@ namespace Cookin.Interaction
         [SerializeField] Material slice, skin, inside;
         [SerializeField] Color flesh;
 
-        readonly Dictionary<KitchenPiece, (Vector3 position, Quaternion turn)> drawn = new Dictionary<KitchenPiece, (Vector3, Quaternion)>();
+        readonly Dictionary<KitchenPiece, (Vector3 middle, int turn)> drawn = new Dictionary<KitchenPiece, (Vector3, int)>();
         Vector3 drawnFrom;
         float drawnAlong;
         bool stale;
-        KitchenPiece pointedAt;
 
         public FoodView View { get; private set; }
         public bool IsOpen { get; private set; }
@@ -79,7 +78,7 @@ namespace Cookin.Interaction
         }
 
         /// <summary>Tells which spot of which piece the mouse is on. Null for none.</summary>
-        public void PointAt(KitchenPiece piece, Double3 point, Double3 normal) => UnderMouse = piece ? piece.At(point, normal) : (CellReading?)null;
+        public void PointAt(KitchenPiece piece, Double3 point, Double3 normal) => UnderMouse = piece?.At(point, normal);
 
         void Update()
         {
@@ -103,14 +102,14 @@ namespace Cookin.Interaction
             drawnAlong = Along;
             if (all) drawnFrom = looking;
             stale = false;
-            foreach (KitchenPiece piece in worktop.Pieces.Where(p => !worktop.IsInTray(p)).Take(MostOpen))
+            foreach (KitchenPiece piece in worktop.Pieces.Where(p => p.IsShown).Take(MostOpen))
             {
-                (Vector3, Quaternion) now = (piece.transform.position, piece.transform.rotation);
-                if (!all && drawn.TryGetValue(piece, out var before) && Vector3.Distance(before.position, now.Item1) < 0.002f && Quaternion.Angle(before.turn, now.Item2) < 0.1f) continue;
+                (Vector3, int) now = (piece.Middle(), piece.Batch.Quarters);
+                if (!all && drawn.TryGetValue(piece, out var before) && Vector3.Distance(before.middle, now.Item1) < 0.002f && before.turn == now.Item2) continue;
                 drawn[piece] = now;
                 piece.ShowSlice(slice, flesh, drawnFrom, Along);
             }
-            foreach (KitchenPiece gone in drawn.Keys.Where(p => !p).ToArray()) drawn.Remove(gone);
+            foreach (KitchenPiece gone in drawn.Keys.Where(p => p.Gone).ToArray()) drawn.Remove(gone);
         }
     }
 }

@@ -155,4 +155,21 @@ namespace Cookin.Simulation
         public override double Value(Double3 p) => Shape.Depth(p.X, p.Y, p.Z);
         public override bool MayCross(Box box) => true;
     }
+
+    /// <summary>A potato as it is after peeling: everything deeper under the skin than the peeler goes.</summary>
+    public sealed class PeeledSurface : Surface
+    {
+        public readonly PotatoShape Shape;
+        public readonly double Depth;
+
+        public PeeledSurface(PotatoShape shape, double depth)
+        {
+            Shape = shape;
+            Depth = depth;
+        }
+
+        /// <summary>Near the ends the skin runs at a slant, so there the distance to it is shorter than straight out from the middle.</summary>
+        public override double Value(Double3 p) => Shape.Depth(p.X, p.Y, p.Z) / Shape.Slant(p.X) - Depth;
+        public override bool MayCross(Box box) => true;
+    }
 }

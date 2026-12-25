@@ -7,7 +7,7 @@ using UnityEngine.UIElements;
 
 namespace Cookin.Interaction
 {
-    /// <summary>Pieces side by side: a table of how they are now and a graph of how they got there.</summary>
+    /// <summary>Portions side by side: a table of how they are now and a graph of how they got there.</summary>
     public sealed class ComparePanel
     {
         const int MostRows = 6;
@@ -79,34 +79,34 @@ namespace Cookin.Interaction
             rows.Add(cells);
         }
 
-        /// <summary>The pieces to show: chosen ones if several are chosen, otherwise whatever has been cooked, then the rest.</summary>
-        List<KitchenPiece> Interesting()
+        /// <summary>What to show: the chosen food if several portions are chosen, otherwise whatever has been cooked, then the rest.</summary>
+        List<Batch> Interesting()
         {
-            IEnumerable<KitchenPiece> pool = cook.Chosen.Count > 1 ? cook.Chosen : worktop.Pieces.Where(p => !worktop.IsInTray(p));
-            return pool.OrderBy(p => p.Cooking == null).ThenByDescending(p => p == cook.Selected).ThenBy(p => p.Food.Id).Take(MostRows).OrderBy(p => p.Food.Id).ToList();
+            IEnumerable<Batch> pool = cook.Chosen.Count > 1 ? cook.Chosen : worktop.Batches.Where(b => b.Place != Place.Drawer);
+            return pool.OrderBy(b => b.Pieces.All(p => p.Cooking == null)).ThenByDescending(b => b == cook.Selected).ThenBy(b => b.Number).Take(MostRows).OrderBy(b => b.Number).ToList();
         }
 
         public void Update()
         {
             if (root.ClassListContains("hidden")) return;
-            List<KitchenPiece> pieces = Interesting();
-            notebook.GiveColours(pieces.Select(TrackOf).Where(t => t != null).ToList());
+            List<Batch> batches = Interesting();
+            notebook.GiveColours(batches.Select(TrackOf).Where(t => t != null).ToList());
             for (int i = 0; i < MostRows; i++)
             {
                 Label[] row = rows[i + 1];
-                row[0].parent.EnableInClassList("hidden", i >= pieces.Count);
-                if (i >= pieces.Count) continue;
-                KitchenPiece piece = pieces[i];
-                PieceReading now = piece.Reading;
-                PieceTrack track = TrackOf(piece);
+                row[0].parent.EnableInClassList("hidden", i >= batches.Count);
+                if (i >= batches.Count) continue;
+                Batch batch = batches[i];
+                PieceReading now = batch.Reading;
+                BatchTrack track = TrackOf(batch);
                 chips[i + 1].style.backgroundColor = track != null ? notebook.ColourOf(track.Slot) : Color.clear;
-                row[0].text = $"Piece {piece.Food.Id}";
+                row[0].text = batch.Name;
                 row[1].text = Worktop.Grams(now.Mass);
                 row[2].text = $"{now.Coldest:F1} °C";
                 row[3].text = $"{now.Mean:F1} °C";
                 row[4].text = $"{now.SteamLost / now.RawMass * 100.0:F1} %";
                 row[5].text = $"{now.Oil / now.Mass * 100.0:F1} %";
-                row[6].text = $"{now.Volume / piece.Food.Volume * 100.0:F0} %";
+                row[6].text = $"{now.Volume / batch.Pieces.Sum(p => p.Count * p.Food.Volume) * 100.0:F0} %";
                 row[7].text = Doneness.Softness(now.Firmness);
                 row[8].text = Doneness.Colour(now.Browning);
             }
@@ -114,20 +114,20 @@ namespace Cookin.Interaction
             if (Time.unscaledTime - drawnAt > 0.25f)
             {
                 drawnAt = Time.unscaledTime;
-                Draw(pieces);
+                Draw(batches);
             }
             string under = graph.UnderMouse();
-            note.text = under != "" ? under : Empty() ? (Kind < 0 ? "Take the thermometer (5) and click on food." : "Lines appear once food meets heat.") : "";
+            note.text = under != "" ? under : Empty() ? (Kind < 0 ? "Click food and choose Probe to push a thermometer in." : "Lines appear once food meets heat.") : "";
         }
 
         /// <summary>Until something else is picked, thermometers are shown when there are any.</summary>
         int Kind => shown >= 0 || notebook.Probes.Count > 0 ? shown : 0;
 
-        bool Empty() => Kind < 0 ? notebook.Probes.All(p => p.Track.Seconds.Count == 0) : notebook.Pieces.Count == 0;
+        bool Empty() => Kind < 0 ? notebook.Probes.All(p => p.Track.Seconds.Count == 0) : notebook.Batches.Count == 0;
 
-        PieceTrack TrackOf(KitchenPiece piece) => notebook.Pieces.FirstOrDefault(t => t.PieceId == piece.Food.Id);
+        BatchTrack TrackOf(Batch batch) => notebook.Batches.FirstOrDefault(t => t.Number == batch.Number);
 
-        void Draw(List<KitchenPiece> pieces)
+        void Draw(List<Batch> batches)
         {
             int kind = Kind;
             if (kind < 0)
@@ -136,11 +136,11 @@ namespace Cookin.Interaction
                 return;
             }
             var lines = new List<GraphView.Line>();
-            foreach (KitchenPiece piece in pieces)
+            foreach (Batch batch in batches)
             {
-                PieceTrack track = TrackOf(piece);
+                BatchTrack track = TrackOf(batch);
                 if (track == null) continue;
-                lines.Add(new GraphView.Line { Name = $"Piece {piece.Food.Id}", Colour = notebook.ColourOf(track.Slot), Seconds = track.Track.Seconds, Values = track.Track.Values[kind] });
+                lines.Add(new GraphView.Line { Name = batch.Name, Colour = notebook.ColourOf(track.Slot), Seconds = track.Track.Seconds, Values = track.Track.Values[kind] });
             }
             graph.Show(lines, Kinds[kind].unit, Kinds[kind].low, Kinds[kind].high);
         }

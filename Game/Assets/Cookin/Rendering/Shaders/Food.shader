@@ -24,6 +24,7 @@ Shader "Cookin/Food"
             float4 position : POSITION;
             float3 normal : NORMAL;
             float4 state : TEXCOORD0;
+            UNITY_VERTEX_INPUT_INSTANCE_ID
         };
 
         struct Between
@@ -32,20 +33,24 @@ Shader "Cookin/Food"
             float3 world : TEXCOORD0;
             float3 normal : TEXCOORD1;
             float4 state : TEXCOORD2;
+            float hidden : TEXCOORD3;
         };
 
         Between Vertex(Input v)
         {
+            UNITY_SETUP_INSTANCE_ID(v);
             Between o;
             o.world = TransformObjectToWorld(v.position.xyz);
             o.clip = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
             o.state = v.state;
+            // Measured from the origin of each piece, so that many alike can share one plane.
+            o.hidden = dot(_Slice.xyz, _Slice.xyz) > 0.5 ? dot(o.world - TransformObjectToWorld(float3(0.0, 0.0, 0.0)), _Slice.xyz) - _Slice.w : -1.0;
             return o;
         }
 
         // Hides everything in front of the slice.
-        void CutAway(float3 world) { if (dot(_Slice.xyz, _Slice.xyz) > 0.5) clip(_Slice.w - dot(world, _Slice.xyz)); }
+        void CutAway(float hidden) { clip(-hidden); }
         ENDHLSL
 
         Pass
@@ -53,6 +58,8 @@ Shader "Cookin/Food"
             Tags { "LightMode" = "UniversalForward" }
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
@@ -61,7 +68,7 @@ Shader "Cookin/Food"
 
             float4 Fragment(Between i) : SV_Target
             {
-                CutAway(i.world);
+                CutAway(i.hidden);
                 float3 normal = normalize(i.normal);
                 float3 colour = FoodColour(_BaseColor.rgb, i.state);
                 colour = lerp(colour, float3(1.0, 0.47, 0.05), _Glow * (IsMeasuring() ? 0.0 : 0.22));
@@ -85,12 +92,15 @@ Shader "Cookin/Food"
             ColorMask 0
             HLSLPROGRAM
             #pragma vertex ShadowVertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
             float3 _LightDirection;
 
             float4 ShadowVertex(Input v) : SV_POSITION
             {
+                UNITY_SETUP_INSTANCE_ID(v);
                 float3 world = TransformObjectToWorld(v.position.xyz), normal = TransformObjectToWorldNormal(v.normal);
                 return ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(world, normal, _LightDirection)));
             }
@@ -105,8 +115,10 @@ Shader "Cookin/Food"
             ColorMask R
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
-            float Fragment(Between i) : SV_Target { CutAway(i.world); return i.clip.z; }
+            float Fragment(Between i) : SV_Target { CutAway(i.hidden); return i.clip.z; }
             ENDHLSL
         }
 
@@ -115,8 +127,10 @@ Shader "Cookin/Food"
             Tags { "LightMode" = "DepthNormals" }
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
-            float4 Fragment(Between i) : SV_Target { CutAway(i.world); return float4(normalize(i.normal), 0.0); }
+            float4 Fragment(Between i) : SV_Target { CutAway(i.hidden); return float4(normalize(i.normal), 0.0); }
             ENDHLSL
         }
     }

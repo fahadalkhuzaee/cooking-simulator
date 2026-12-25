@@ -10,7 +10,7 @@
     -unity-text-generator: standard;
 }
 
-.stroke {
+.over {
     position: absolute;
     left: 0;
     top: 0;
@@ -169,7 +169,7 @@
 }
 
 .compare {
-    width: 884px;
+    width: 958px;
     margin-top: 10px;
     padding: 12px 14px;
     background-color: var(--paper);
@@ -201,7 +201,7 @@
 }
 
 .cell-name {
-    width: 76px;
+    width: 150px;
 }
 
 .cell {
@@ -266,7 +266,7 @@
     margin-top: 6px;
 }
 
-.hob Button, .window Button {
+.hob Button, .window Button, .drawer Button {
     height: 40px;
     margin: 0 6px 0 0;
     padding: 0 14px;
@@ -277,11 +277,11 @@
     font-size: 19px;
 }
 
-.hob Button:hover, .window Button:hover {
+.hob Button:hover, .window Button:hover, .drawer Button:hover {
     background-color: rgba(38, 34, 30, 0.22);
 }
 
-.hob .chosen, .hob .chosen:hover, .window .chosen, .window .chosen:hover {
+.hob .chosen, .hob .chosen:hover, .window .chosen, .window .chosen:hover, .drawer .chosen, .drawer .chosen:hover {
     background-color: var(--chosen);
     color: rgb(250, 247, 240);
 }
@@ -295,14 +295,6 @@
     width: 72px;
     min-width: 72px;
     color: var(--ink);
-}
-
-.send {
-    align-items: center;
-}
-
-.chosen-text {
-    margin: 0 14px;
 }
 
 .shade {
@@ -349,13 +341,6 @@
 
 .window .half {
     width: 49%;
-}
-
-.pair .kind {
-    flex-grow: 1;
-    height: 66px;
-    margin: 0 4px 8px 0;
-    white-space: normal;
 }
 
 .setting {
@@ -470,5 +455,103 @@
     white-space: normal;
     font-size: 16px;
     color: var(--quiet);
+    -unity-text-align: middle-center;
+}
+
+.drawer {
+    width: 470px;
+    margin-top: 10px;
+    padding: 6px 16px 12px 16px;
+    background-color: var(--paper);
+    border-radius: 6px;
+}
+
+.choices {
+    flex-direction: row;
+    flex-wrap: wrap;
+}
+
+.drawer .choices Button {
+    height: 34px;
+    margin: 0 5px 5px 0;
+    padding: 0 10px;
+    font-size: 17px;
+}
+
+.amount-row {
+    flex-direction: row;
+    align-items: center;
+    margin-top: 8px;
+}
+
+.amount-row .choices Button {
+    height: 40px;
+    margin-bottom: 0;
+}
+
+.drawer TextField {
+    width: 130px;
+    height: 40px;
+    margin: 0 10px 0 0;
+    font-size: 20px;
+}
+
+.amount-note {
+    height: 48px;
+    margin-top: 6px;
+    white-space: normal;
+    font-size: 18px;
+}
+
+.refused {
+    color: rgb(150, 40, 20);
+}
+
+.drawer .bring {
+    height: 46px;
+    margin: 2px 0 0 0;
+}
+
+.kept-list {
+    max-height: 260px;
+}
+
+.drawer .kept {
+    height: 58px;
+    margin: 0 0 5px 0;
+    font-size: 18px;
+    -unity-text-align: middle-left;
+}
+
+.circle {
+    position: absolute;
+}
+
+.circle-middle {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 18px;
+}
+
+.circle-name {
+    position: absolute;
+    width: 96px;
+    height: 46px;
+    -unity-text-align: middle-center;
+    font-size: 17px;
+}
+
+.circle-note {
+    position: absolute;
+    width: 520px;
+    padding: 8px 14px;
+    background-color: rgb(250, 247, 240);
+    border-radius: 6px;
+    white-space: normal;
     -unity-text-align: middle-center;
 }

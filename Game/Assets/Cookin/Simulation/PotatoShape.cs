@@ -73,6 +73,14 @@ namespace Cookin.Simulation
             return Radius(x, z / distance, height / distance) - distance - beyondTip;
         }
 
+        /// <summary>How much longer the way straight out is than the shortest way to the skin, at x.</summary>
+        public double Slant(double x)
+        {
+            double u = Math.Min(Math.Abs(x / halfLength), 0.9999);
+            double slope = 0.5 * Bluntness * Math.Pow(u, Bluntness - 1.0) / Math.Sqrt(1.0 - Math.Pow(u, Bluntness)) * 0.5 * (halfWidth + halfHeight) / halfLength;
+            return Math.Sqrt(1.0 + slope * slope);
+        }
+
         public bool Contains(double x, double y, double z) => Depth(x, y, z) > 0.0;
 
         double Radius(double x, double cos, double sin)

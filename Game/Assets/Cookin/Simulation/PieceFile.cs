@@ -11,7 +11,8 @@ namespace Cookin.Simulation
             Potato,
             Plane,
             Sphere,
-            Peel
+            Peel,
+            Peeled
         }
 
         public static void Write(BinaryWriter w, FoodPiece piece)
@@ -92,6 +93,12 @@ namespace Cookin.Simulation
                     w.Write(potato.Shape.Seed);
                     w.Write(potato.Shape.Size);
                     break;
+                case PeeledSurface peeled:
+                    w.Write((byte)Kind.Peeled);
+                    w.Write(peeled.Shape.Seed);
+                    w.Write(peeled.Shape.Size);
+                    w.Write(peeled.Depth);
+                    break;
                 case PlaneSurface plane:
                     w.Write((byte)Kind.Plane);
                     WritePoint(w, plane.Normal);
@@ -123,6 +130,7 @@ namespace Cookin.Simulation
             switch (kind)
             {
                 case Kind.Potato: return new PotatoSurface(new PotatoShape(r.ReadInt32(), r.ReadDouble()));
+                case Kind.Peeled: return new PeeledSurface(new PotatoShape(r.ReadInt32(), r.ReadDouble()), r.ReadDouble());
                 case Kind.Plane: return new PlaneSurface(ReadPoint(r), r.ReadDouble());
                 case Kind.Sphere: return new SphereSurface(ReadPoint(r), r.ReadDouble());
                 case Kind.Peel:

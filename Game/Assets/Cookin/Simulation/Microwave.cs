@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Cookin.Simulation
 {
@@ -10,19 +11,23 @@ namespace Cookin.Simulation
     {
         /// <summary>Food dries and moves slowly compared with this many seconds, so where the heat goes is worked out this often.</summary>
         const double Refresh = 10.0;
-        const int Rays = 24;
+        const int Rays = 24, MostBlobs = 600;
         const double Lowest = 100.0;
 
-        /// <summary>One piece inside.</summary>
+        /// <summary>One piece inside, or several just like it that share their state.</summary>
         public sealed class Item
         {
             public readonly CookingGrid Grid;
-            public Placement Place;
+            /// <summary>Where the piece lies that stands for all of them.</summary>
+            public readonly Placement Place;
+            /// <summary>Where the others lie.</summary>
+            public readonly Placement[] Others;
             internal double[] Light;
-            public Item(CookingGrid grid, Placement place)
+            public Item(CookingGrid grid, Placement place, Placement[] others = null)
             {
                 Grid = grid;
                 Place = place;
+                Others = others ?? Array.Empty<Placement>();
             }
         }
 
@@ -81,8 +86,8 @@ namespace Cookin.Simulation
             double soaked = 0.0, litres = 0.0;
             foreach (Item item in food)
             {
-                soaked += item.Grid.Soaked;
-                litres += 1000.0 * item.Grid.WetVolume;
+                soaked += item.Grid.Soaked * (1 + item.Others.Length);
+                litres += 1000.0 * item.Grid.WetVolume * (1 + item.Others.Length);
             }
             if (soaked <= 0.0) return;
             Power = Target * (1.0 - Math.Exp(-KitchenData.MicrowaveUptake.Value * litres));
@@ -95,8 +100,14 @@ namespace Cookin.Simulation
         /// </summary>
         static void Illuminate(Item[] food)
         {
-            var blobs = new Blob[food.Length];
-            for (int i = 0; i < food.Length; i++) blobs[i] = new Blob(food[i]);
+            // The first ones are the pieces that stand for the rest. Past a certain number, one large blob takes the place of several small ones.
+            var blobs = new List<Blob>();
+            foreach (Item item in food) blobs.Add(new Blob(item.Grid, item.Place, 1));
+            int others = 0;
+            foreach (Item item in food) others += item.Others.Length;
+            int together = 1 + others / MostBlobs;
+            foreach (Item item in food)
+                for (int i = 0; i < item.Others.Length; i += together) blobs.Add(new Blob(item.Grid, item.Others[i], Math.Min(together, item.Others.Length - i)));
             var open = new double[food.Length][];
             Workers.For(0, food.Length, i =>
             {
@@ -112,7 +123,7 @@ namespace Cookin.Simulation
                         double sine = Math.Sqrt((r + 0.5) / Rays), turn = r * 2.399963229728653;
                         Double3 ray = normal * Math.Sqrt(1.0 - sine * sine) + side * (sine * Math.Cos(turn)) + other * (sine * Math.Sin(turn));
                         bool blocked = false;
-                        for (int j = 0; j < blobs.Length && !blocked; j++) blocked = j != i && blobs[j].Meets(from, ray);
+                        for (int j = 0; j < blobs.Count && !blocked; j++) blocked = j != i && blobs[j].Meets(from, ray);
                         if (!blocked) open[i][s] += 1.0 / Rays;
                     }
                 }
@@ -126,15 +137,16 @@ namespace Cookin.Simulation
         {
             readonly Double3 centre, a, b, c;
 
-            public Blob(Item item)
+            /// <param name="pieces">How many pieces it stands for.</param>
+            public Blob(CookingGrid grid, Placement place, int pieces)
             {
-                PieceHull hull = item.Grid.Hull;
+                PieceHull hull = grid.Hull;
                 double x = 0.5 * hull.ExtentAlong, y = 0.5 * hull.ExtentAcross, z = 0.5 * hull.Thickness;
-                double scale = Math.Pow(item.Grid.Volume / (4.0 / 3.0 * Math.PI * x * y * z), 1.0 / 3.0);
-                centre = item.Place.ToKitchen(item.Grid.Piece.CentreOfMass);
-                a = item.Place.Turn(hull.Along) * (1.0 / (x * scale));
-                b = item.Place.Turn(hull.Across) * (1.0 / (y * scale));
-                c = item.Place.Turn(hull.Through) * (1.0 / (z * scale));
+                double scale = Math.Pow(pieces * grid.Volume / (4.0 / 3.0 * Math.PI * x * y * z), 1.0 / 3.0);
+                centre = place.ToKitchen(grid.Piece.CentreOfMass);
+                a = place.Turn(hull.Along) * (1.0 / (x * scale));
+                b = place.Turn(hull.Across) * (1.0 / (y * scale));
+                c = place.Turn(hull.Through) * (1.0 / (z * scale));
             }
 
             public bool Meets(Double3 from, Double3 ray)

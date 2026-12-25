@@ -6,67 +6,56 @@ using System.Threading.Tasks;
 using Cookin.Rendering;
 using Cookin.Simulation;
 using UnityEngine;
+using Room = Cookin.Simulation.Room;
 
 namespace Cookin.Interaction
 {
-    public enum Place
-    {
-        Board,
-        Pot,
-        Pan,
-        Scale,
-        Tray,
-        Oven,
-        AirFryer,
-        Steamer,
-        Microwave,
-        Bath
-    }
-
-    /// <summary>Owns every piece in the kitchen and every change to them, so each change can be undone.</summary>
+    /// <summary>Owns all the food in the kitchen and every change to it, so each change can be undone. Asks the rules before it does anything.</summary>
     public sealed class Worktop : MonoBehaviour
     {
         const int UndoLimit = 100;
-        const float KnifeGap = 0.7f * SceneScale.UnitsPerMillimetre;
-        const float LostBelow = -150f * SceneScale.UnitsPerMillimetre;
-        const string SaveMark = "Cookin kitchen 5", MarkBeforeMicrowave = "Cookin kitchen 4", MarkBeforeOven = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
+        const string SaveMark = "Cookin kitchen 6", MarkBeforePortions = "Cookin kitchen 5", MarkBeforeMicrowave = "Cookin kitchen 4", MarkBeforeOven = "Cookin kitchen 3", MarkBeforeOil = "Cookin kitchen 2";
+        const double HeapOnBoard = 0.08;
 
         [SerializeField] Cookery cookery;
-        [SerializeField] Material skin;
-        [SerializeField] Material flesh;
-        [SerializeField] Vector3 startPosition;
-        [SerializeField] Vector3 trayCentre;
-        [SerializeField] Vector2 trayReach;
-        [SerializeField] Vector3 scaleCentre;
+        [SerializeField] Material skin, flesh;
+        /// <summary>Middle of the board and of the scale's plate, in the scene. The reach is from there to the sides.</summary>
+        [SerializeField] Vector3 boardCentre, scaleCentre;
         [SerializeField] Vector2 boardReach, scaleReach;
 
-        /// <summary>A piece with its shape and, if it has been cooked, its cooking state. Made on another thread.</summary>
+        /// <summary>Food with its shape and, if it has been cooked, its cooking state. Made on another thread.</summary>
         sealed class Made
         {
             public readonly PieceGeometry Geometry;
             public readonly PieceCooking Cooking;
+            public readonly int Count;
             public FoodPiece Food => Geometry.Food;
 
-            public Made(FoodPiece food)
+            public Made(Share share, PieceGeometry same = null)
             {
-                Geometry = new PieceGeometry(food);
-                if (!food.IsRaw) Cooking = new PieceCooking(food, Geometry.Surface, Geometry.Hull);
+                Count = share.Count;
+                Geometry = same == null ? new PieceGeometry(share.Piece) : new PieceGeometry(share.Piece, same);
+                if (!share.Piece.IsRaw) Cooking = new PieceCooking(share.Piece, Geometry.Surface, Geometry.Hull);
             }
-        }
 
-        sealed class Placed
-        {
-            public PieceModel Model;
-            public Pose Pose;
-            public bool Held;
+            /// <summary>Works out the shape of equal pieces only once.</summary>
+            public static Made[] From(IReadOnlyList<Share> shares)
+            {
+                var made = new Made[shares.Count];
+                int First(int i) => Enumerable.Range(0, i + 1).First(j => shares[j].Piece.HasShapeOf(shares[i].Piece));
+                int[] first = Enumerable.Range(0, made.Length).Select(First).ToArray();
+                Workers.For(0, made.Length, i =>
+                {
+                    if (first[i] == i) made[i] = new Made(shares[i]);
+                });
+                Workers.For(0, made.Length, i => made[i] ??= new Made(shares[i], made[first[i]].Geometry));
+                return made;
+            }
         }
 
         sealed class Change
         {
-            public readonly List<Placed> Before = new List<Placed>();
-            public readonly List<PieceModel> After = new List<PieceModel>();
-            /// <summary>The piece that carries on as the original after carving, if any. Undo puts the original where it is now.</summary>
-            public PieceModel Continues;
+            public readonly List<Batch> Before = new List<Batch>(), After = new List<Batch>();
             public double PutInBefore;
             /// <summary>The recipe step this change added, or 0.</summary>
             public int Step;
@@ -76,64 +65,48 @@ namespace Cookin.Interaction
             public double ClockBefore;
         }
 
-        sealed class Split
-        {
-            public KitchenPiece Piece;
-            public FoodPiece Food;
-            public CutResult Cut;
-            public Made[] Kept, Removed;
-        }
-
+        readonly List<Batch> batches = new List<Batch>();
         readonly List<KitchenPiece> pieces = new List<KitchenPiece>();
         readonly List<Change> changes = new List<Change>();
-        PhysicsMaterial surface;
         Task running;
         Action finish;
-        int nextId = 1;
-        int scraps;
+        int nextId = 1, nextBatch = 1;
 
+        public IReadOnlyList<Batch> Batches => batches;
+        /// <summary>One for each group that shares a state.</summary>
         public IReadOnlyList<KitchenPiece> Pieces => pieces;
         public bool Busy => running != null;
         /// <summary>True once anything has been done to the food.</summary>
         public bool HasWork => changes.Count > 0 || pieces.Any(piece => piece.Cooking != null);
         public bool CanUndo => changes.Count > 0 && !Busy;
-        public double TotalMass => pieces.Sum(piece => piece.Reading.Mass);
-        /// <summary>Water that has left the food here as steam. The pieces plus this, less their oil, add up to what was put in.</summary>
-        public double SteamLost => pieces.Sum(piece => piece.Reading.SteamLost);
+        public double TotalMass => pieces.Sum(piece => piece.Count * piece.Reading.Mass);
+        /// <summary>Water that has left the food here as steam. The food plus this, less its oil, adds up to what was put in.</summary>
+        public double SteamLost => pieces.Sum(piece => piece.Count * piece.Reading.SteamLost);
         /// <summary>Oil the food here has taken up while frying.</summary>
-        public double OilTaken => pieces.Sum(piece => piece.Reading.Oil);
+        public double OilTaken => pieces.Sum(piece => piece.Count * piece.Reading.Oil);
         public Story Story { get; private set; } = new Story();
-        /// <summary>Mass of all the food ever brought in, which the pieces must always add up to.</summary>
+        /// <summary>Raw weight of all the food here, which everything must always add up to.</summary>
         public double PutInMass { get; private set; }
-        /// <summary>How long the last cut took from start to visible result.</summary>
-        public double LastCutMilliseconds { get; private set; }
+        /// <summary>How long the last piece of work took from start to visible result.</summary>
+        public double LastWorkMilliseconds { get; private set; }
 
         public event Action<string> Said;
-        /// <summary>Raised with the piece that should now be selected, or null.</summary>
-        public event Action<KitchenPiece> Changed;
-
-        /// <summary>Raised when a tool has gone through food. True for peeling and scooping.</summary>
-        public event Action<bool> Worked;
-        /// <summary>Raised when a piece leaves the kitchen, before anything takes its place.</summary>
+        /// <summary>Raised with the food that should now be selected, or null.</summary>
+        public event Action<Batch> Changed;
+        /// <summary>Raised when food has been cut or peeled.</summary>
+        public event Action Worked;
+        /// <summary>Raised with the weight of food that was just put down somewhere, in kg.</summary>
+        public event Action<double> PutDown;
+        /// <summary>Raised when food leaves the kitchen, before anything takes its place.</summary>
         public event Action<KitchenPiece> Left;
 
-        void Awake()
-        {
-            Physics.gravity = Vector3.down * (9.81f * SceneScale.UnitsPerMetre);
-            Physics.defaultSolverIterations = 12;
-            Time.fixedDeltaTime = 1f / 120f;
-            surface = new PhysicsMaterial("Food") { staticFriction = 0.6f, dynamicFriction = 0.5f, bounciness = 0f, bounceCombine = PhysicsMaterialCombine.Minimum };
-        }
-
-        void Start() => AddFirstPotato();
+        void Start() => StartAgain();
 
         void OnDestroy()
         {
             running?.Wait();
-            foreach (KitchenPiece piece in pieces) piece.Model.Destroy();
-            foreach (Change change in changes)
-                foreach (Placed placed in change.Before) placed.Model.Destroy();
-            Destroy(surface);
+            foreach (KitchenPiece piece in pieces) piece.Destroy();
+            foreach (Change change in changes) Forget(change);
         }
 
         void Update()
@@ -147,213 +120,273 @@ namespace Cookin.Interaction
             then();
         }
 
-        void FixedUpdate()
+        void LateUpdate()
         {
-            foreach (KitchenPiece piece in pieces)
-                if (piece.CentreOfMass.y < LostBelow) PutInTray(piece);
+            foreach (KitchenPiece piece in pieces) piece.Draw(skin, flesh);
         }
 
-        /// <summary>Splits pieces along one stroke of a knife. Each blade is the same plane, seen from its own piece.</summary>
-        public void Cut(IEnumerable<(KitchenPiece piece, PlaneSurface blade)> strokes) =>
-            Apply(strokes.Select(stroke => (stroke.piece, (Surface)stroke.blade)), false);
+        bool LidShut => !cookery.Kitchen.Steamer.CanOpen;
 
-        /// <summary>Takes material off a piece. The rest is still the same piece; what comes off goes to the tray.</summary>
-        public void Carve(KitchenPiece piece, Surface tool) => Apply(new[] { (piece, tool) }, true);
+        /// <summary>Why this food cannot be cut like this now, or null when it can.</summary>
+        public string WhyNotCut(Batch batch, NamedCut cut)
+        {
+            return Rules.WhyNotCut(batch.Place, batch.Pieces.Select(piece => piece.Food).ToList(), batch.Pieces.Select(piece => piece.Scale).ToList(), batch.Reading.Firmness, cut);
+        }
 
-        void Apply(IEnumerable<(KitchenPiece piece, Surface tool)> strokes, bool carving)
+        public string WhyNotPeel(Batch batch)
+        {
+            double skinArea = batch.Pieces.Sum(piece => piece.Count * piece.Model.Surface.SkinArea), area = batch.Pieces.Sum(piece => piece.Count * piece.Model.Surface.Area);
+            return Rules.WhyNotPeel(batch.Place, skinArea / area, batch.Pieces.Max(piece => piece.Model.Thickness));
+        }
+
+        public string WhyNotMove(Batch batch, Place to)
+        {
+            string why = Rules.WhyNotMove(batch.Place, to, LidShut);
+            if (why != null) return why;
+            Spot spot = SpotFor(to);
+            double there = batches.Where(other => other.Place == to).Sum(Volume);
+            return cookery.Kitchen.RunsOver(spot, there + Volume(batch)) ? Rules.Overflow(to) : null;
+        }
+
+        static double Volume(Batch batch) => batch.Pieces.Sum(piece => piece.Count * piece.Reading.Volume);
+
+        public string WhyNotTurn(Batch batch, bool quarter)
+        {
+            string why = Rules.WhyNotTurnOver(batch.Place, LidShut);
+            if (why != null || !quarter) return why;
+            // Turned by a quarter, what was the width becomes the height.
+            return Rules.WhyNotStandOn(batch.Pieces.Max(piece => piece.HeightNow), batch.Pieces.Max(piece => piece.Width));
+        }
+
+        /// <summary>Brings a chosen weight of raw food out of the drawer.</summary>
+        /// <param name="cut">Null for whole potatoes.</param>
+        public void BringOut(PotatoKind kind, NamedCut cut, double kilograms)
         {
             if (Busy) return;
-            (Split split, Surface tool)[] work = strokes.Select(s => (new Split { Piece = s.piece }, s.tool)).ToArray();
-            float started = Time.realtimeSinceStartup;
-            int id = nextId;
+            int id = nextId, seed = UnityEngine.Random.Range(1, int.MaxValue);
+            Made[] made = null;
+            string refusal = null;
             Run(() =>
             {
-                foreach ((Split split, Surface tool) in work)
+                refusal = Portion.WhyNot(kind, cut, kilograms);
+                if (refusal == null) made = Made.From(Portion.Spread(Portion.Make(kind, cut, kilograms, ref id, seed), ref id));
+            }, () =>
+            {
+                if (refusal != null)
                 {
-                    split.Food = split.Piece.Settle();
-                    split.Cut = Cutter.Apply(split.Food, tool, ref id, carving);
+                    Said?.Invoke(refusal);
+                    return;
                 }
-                Workers.ForEach(work.Where(w => w.split.Cut.Succeeded), w =>
+                nextId = id;
+                var change = new Change { PutInBefore = PutInMass };
+                Batch batch = Add(cut == null ? "Potato" : cut.Name, made, Place.Board, change);
+                double raw = made.Sum(m => m.Count * m.Food.RawMass);
+                PutInMass += raw;
+                string what = $"{Story.Grams(raw)} of {kind.Name.ToLowerInvariant()} potato", pieces = Story.Count(batch.Count, cut == null ? "whole potato" : cut.Piece);
+                change.Step = Story.Add(new Step { Kind = StepKind.Start, Start = cookery.Clock, Text = $"Take {what}, {(cut == null ? pieces.Replace("potatos", "potatoes") : $"cut into {cut.Name.ToLowerInvariant()} ({cut.SizeText}): {pieces}")}." });
+                Record(change);
+                Said?.Invoke($"{batch.Name}: {pieces.Replace("potatos", "potatoes")}, {Story.Grams(raw)}{(batch.Place == Place.Board ? "" : ". The board is full, so it is in the drawer")}.");
+                Changed?.Invoke(batch);
+            });
+        }
+
+        /// <summary>Cuts food up. What does not make full pieces goes into the drawer.</summary>
+        public void Cut(IReadOnlyList<Batch> which, NamedCut cut) =>
+            WorkOn(which, batch => WhyNotCut(batch, cut), StepKind.Cut, (Batch batch, ref int id) => Preparation.Cut(Shares(batch), batch.Pieces.Select(piece => piece.Scale).ToList(), cut, ref id),
+                cut.Name, "Offcuts", (batch, made, rest) => $"Cut the {batch.Name.ToLowerInvariant()} into {cut.Name.ToLowerInvariant()} ({cut.SizeText}): {Story.Count(made.Sum(m => m.Count), cut.Piece)}, {Weigh(made)}.{(rest.Length == 0 ? "" : $" {Weigh(rest)} is left over.")}");
+
+        /// <summary>Takes the skin off. The peelings go into the drawer.</summary>
+        public void Peel(IReadOnlyList<Batch> which) =>
+            WorkOn(which, WhyNotPeel, StepKind.Peel, (Batch batch, ref int id) => Preparation.Peel(Shares(batch), batch.Pieces.Select(piece => piece.Scale).ToList(), ref id),
+                null, "Peelings", (batch, made, rest) => $"Peel the {batch.Name.ToLowerInvariant()}. {Weigh(rest)} comes off and {Weigh(made)} is left.");
+
+        delegate Prepared Preparing(Batch batch, ref int id);
+
+        static string Weigh(Made[] food) => Story.Grams(food.Sum(m => m.Count * m.Food.Mass));
+
+        /// <summary>The food as it is this moment. Only while nothing cooks.</summary>
+        static List<Share> Shares(Batch batch) => batch.Pieces.Select(piece => new Share(piece.Settle(), piece.Count)).ToList();
+
+        void WorkOn(IReadOnlyList<Batch> which, Func<Batch, string> whyNot, StepKind kind, Preparing prepare, string name, string restName, Func<Batch, Made[], Made[], string> tell)
+        {
+            if (Busy) return;
+            string refusal = null;
+            var work = new List<Batch>();
+            foreach (Batch batch in which)
+            {
+                string why = whyNot(batch);
+                if (why == null) work.Add(batch);
+                else refusal = why;
+            }
+            if (work.Count == 0)
+            {
+                Said?.Invoke(refusal);
+                return;
+            }
+            float started = Time.realtimeSinceStartup;
+            int id = nextId;
+            var results = new List<(Batch batch, Made[] made, Made[] rest)>();
+            Run(() =>
+            {
+                foreach (Batch batch in work)
                 {
-                    w.split.Kept = Shape(w.split.Cut.Kept);
-                    w.split.Removed = Shape(w.split.Cut.Removed);
-                });
+                    Prepared prepared = prepare(batch, ref id);
+                    if (prepared.Refusal != null) refusal = prepared.Refusal;
+                    else results.Add((batch, Made.From(Portion.Spread(prepared.Pieces, ref id)), Made.From(prepared.Rest)));
+                }
             }, () =>
             {
                 nextId = id;
-                Finish(work, carving);
-                LastCutMilliseconds = (Time.realtimeSinceStartup - started) * 1000.0;
+                if (results.Count == 0)
+                {
+                    Said?.Invoke(refusal);
+                    return;
+                }
+                var change = new Change { PutInBefore = PutInMass };
+                Batch last = null;
+                var told = new List<string>();
+                foreach ((Batch batch, Made[] made, Made[] rest) in results)
+                {
+                    told.Add(tell(batch, made, rest));
+                    Remove(batch, change);
+                    last = Add(name ?? batch.Name, made, Place.Board, change);
+                    if (rest.Length > 0) Add(restName, rest, Place.Drawer, change);
+                }
+                change.Step = Story.Add(new Step { Kind = kind, Start = cookery.Clock, Text = string.Join(" ", told), Pieces = pieces.Where(piece => piece.Batch.Place != Place.Drawer).Select(Note).ToArray() });
+                Record(change);
+                Said?.Invoke(told[told.Count - 1] + (refusal == null ? "" : $" Some was left as it was: {refusal}"));
+                LastWorkMilliseconds = (Time.realtimeSinceStartup - started) * 1000.0;
+                Worked?.Invoke();
+                Changed?.Invoke(last);
             });
         }
 
-        /// <summary>One piece at a time: each already uses every processor core, and doing two at once was measured to be slower.</summary>
-        static Made[] Shape(List<FoodPiece> pieces) => pieces.Select(piece => new Made(piece)).ToArray();
-
-        void Finish((Split split, Surface tool)[] work, bool carving)
+        /// <summary>Sets some pieces of a portion apart, taken evenly from all of it.</summary>
+        public void Divide(Batch batch, int apart)
         {
-            var change = new Change { PutInBefore = PutInMass };
-            string refusal = null, miss = null;
-            KitchenPiece selected = null;
-            foreach ((Split split, Surface tool) in work)
+            string refusal = Rules.WhyNotDivide(batch.Count);
+            if (Busy || refusal != null)
             {
-                if (split.Cut.Succeeded) selected = Replace(split, tool, carving, change);
-                else if (split.Cut.Missed) miss = split.Cut.Refusal;
-                else refusal = split.Cut.Refusal;
-            }
-
-            if (selected == null)
-            {
-                Said?.Invoke(refusal ?? miss ?? "The knife did not cross any food.");
+                if (refusal != null) Said?.Invoke(refusal);
                 return;
             }
-            double removed = carving ? work.Sum(w => w.split.Removed.Sum(p => p.Food.Mass)) : 0.0;
-            change.Step = Story.Add(new Step
+            int id = nextId;
+            Made[] taken = null, left = null;
+            Run(() =>
             {
-                Kind = !carving ? StepKind.Cut : work[0].tool is PeelSurface ? StepKind.Peel : StepKind.Scoop,
-                Start = cookery.Clock, Removed = removed, Pieces = carving ? Array.Empty<PieceNote>() : pieces.Where(p => !IsInTray(p)).Select(Note).ToArray()
+                List<Share> gone = new List<Share>(), stay = new List<Share>();
+                long all = batch.Count, before = 0;
+                foreach (Share share in Shares(batch))
+                {
+                    int going = (int)((before + share.Count) * apart / all - before * apart / all);
+                    before += share.Count;
+                    if (going > 0) gone.Add(new Share(share.Piece.Renamed(id++), going));
+                    if (share.Count > going) stay.Add(new Share(share.Piece, share.Count - going));
+                }
+                taken = Made.From(gone);
+                left = Made.From(stay);
+            }, () =>
+            {
+                nextId = id;
+                var change = new Change { PutInBefore = PutInMass };
+                Remove(batch, change);
+                Batch first = Add(batch.Name, left, batch.Place, change, batch.Quarters), second = Add(batch.Name, taken, batch.Place, change, batch.Quarters);
+                Record(change);
+                Said?.Invoke($"{Story.Count(second.Count, "piece")}, {second.Weight}, set apart as {second.Name}. {first.Weight} stays together.");
+                Changed?.Invoke(second);
             });
-            Record(change);
-            if (carving) Said?.Invoke($"Took off {Grams(removed)}. It is in the tray.");
-            else Said?.Invoke($"{change.Before.Count} cut into {change.After.Count}: {string.Join(", ", change.After.Take(5).Select(m => Grams(m.Food.Mass)))}{(change.After.Count > 5 ? "…" : "")}"
-                + (refusal == null ? "" : $" Some food was left whole. {refusal}"));
-            Worked?.Invoke(carving);
-            Changed?.Invoke(selected);
         }
 
-        KitchenPiece Replace(Split split, Surface tool, bool carving, Change change)
-        {
-            Pose pose = split.Piece.Pose;
-            bool held = split.Piece.Held;
-            // Each new piece shrinks about its own middle, so it is put where that middle was in the piece it came from.
-            var middles = split.Kept.Concat(split.Removed).ToDictionary(made => made, made => split.Piece.ToWorld(made.Food.CentreOfMass));
-            Remove(split.Piece, change);
-
-            Vector3 apart = tool is PlaneSurface plane ? pose.rotation * SceneScale.Direction(plane.Normal) * KnifeGap : Vector3.zero;
-            // The larger side stays in the hand; everything else is let go.
-            Made main = carving || split.Kept[0].Food.Mass >= split.Removed[0].Food.Mass ? split.Kept[0] : split.Removed[0];
-            KitchenPiece mainPiece = null;
-            foreach (Made made in split.Kept.Concat(split.Removed))
-            {
-                bool taken = Array.IndexOf(split.Removed, made) >= 0;
-                var place = new Pose(taken ? pose.position + apart : pose.position - apart, pose.rotation);
-                KitchenPiece placed = Add(made, place, held && made == main, change);
-                placed.Place(place.position + middles[made] - pose.position - pose.rotation * SceneScale.ToScene(made.Food.CentreOfMass), place.rotation);
-                if (made == main) mainPiece = placed;
-                if (carving && taken) PutInTray(placed);
-            }
-            if (carving) change.Continues = mainPiece.Model;
-            return mainPiece;
-        }
-
-        public void Duplicate(KitchenPiece piece)
+        /// <summary>Adds the same again, in the same state.</summary>
+        public void Duplicate(Batch batch)
         {
             if (Busy) return;
             int id = nextId;
-            Made copy = null;
-            Run(() => copy = new Made(piece.Settle().Duplicate(id)), () =>
+            Made[] copy = null;
+            Run(() => copy = Made.From(Shares(batch).Select(share => new Share(share.Piece.Duplicate(id++), share.Count)).ToList()), () =>
             {
-                nextId = id + 1;
+                nextId = id;
                 var change = new Change { PutInBefore = PutInMass };
-                Pose pose = piece.Pose;
-                pose.position += Vector3.right * (piece.Bounds.size.x + 5f * SceneScale.UnitsPerMillimetre);
-                KitchenPiece placed = Add(copy, pose, true, change);
-                PutInMass += copy.Food.RawMass;
-                change.Step = Story.Add(new Step { Kind = StepKind.Start, Start = cookery.Clock, Text = $"Take one more piece just like it, {Grams(copy.Food.Mass)}." });
+                Batch added = Add(batch.Name, copy, WhyNotMove(batch, batch.Place) == Rules.WhyNotMove(batch.Place, batch.Place, LidShut) ? batch.Place : Place.Drawer, change, batch.Quarters);
+                PutInMass += copy.Sum(m => m.Count * m.Food.RawMass);
+                change.Step = Story.Add(new Step { Kind = StepKind.Start, Start = cookery.Clock, Text = $"Take the same again: {batch.Name.ToLowerInvariant()}, {added.Weight}." });
                 Record(change);
-                LiftClear(placed);
-                Said?.Invoke($"Copied piece {piece.Food.Id}. That adds {Grams(copy.Food.Mass)} of food.");
-                Changed?.Invoke(placed);
+                Said?.Invoke($"The same again: {added.Name}, {added.Weight}.");
+                Changed?.Invoke(added);
             });
         }
 
-        /// <summary>Clears everything away and brings in a fresh potato of its own shape.</summary>
-        /// <param name="size">1 is about 100 mm long.</param>
-        public void StartAgain(PotatoKind kind, double size)
+        /// <summary>Takes food out of the kitchen for good. Undo brings it back.</summary>
+        public void Discard(Batch batch)
         {
-            int seed = UnityEngine.Random.Range(1, int.MaxValue);
-            StartWith(new Func<int, FoodPiece>[] { id => FoodPiece.CreatePotato(id, new PotatoShape(seed, size), kind) }, null);
+            if (Busy) return;
+            cookery.Running?.Wait();
+            var change = new Change { PutInBefore = PutInMass };
+            PutInMass -= batch.Pieces.Sum(piece => piece.Count * piece.Food.RawMass);
+            string text = $"Threw away {batch.Weight} of {batch.Name.ToLowerInvariant()}.";
+            Remove(batch, change);
+            Record(change);
+            Said?.Invoke(text);
+            Changed?.Invoke(null);
         }
 
-        void AddFirstPotato() => StartWith(new Func<int, FoodPiece>[] { FoodPiece.CreatePotato }, null);
+        /// <summary>Clears the kitchen and takes one ordinary potato.</summary>
+        public void StartAgain() => StartWith(new[] { new Experiment.Item("Potato", id => new List<Share> { new Share(FoodPiece.CreatePotato(id), 1) }) }, "Take 1 all-round potato, 244 g.");
 
         /// <summary>Clears everything away and sets out new food, side by side.</summary>
-        /// <param name="makers">Each makes one piece with the number it is given.</param>
-        /// <param name="description">First line of the recipe, or null to describe the potato.</param>
-        public void StartWith(IReadOnlyList<Func<int, FoodPiece>> makers, string description)
+        /// <param name="description">First line of the recipe.</param>
+        public void StartWith(IReadOnlyList<Experiment.Item> items, string description)
         {
             if (Busy) return;
             int id = nextId;
-            var made = new Made[makers.Count];
-            Run(() => Workers.For(0, made.Length, i => made[i] = new Made(makers[i](id + i))), () =>
+            var made = new Made[items.Count][];
+            Run(() =>
             {
-                nextId = id + made.Length;
+                for (int i = 0; i < made.Length; i++)
+                {
+                    List<Share> shares = items[i].Make(id);
+                    id += shares.Count;
+                    made[i] = Made.From(shares);
+                }
+            }, () =>
+            {
+                nextId = id;
                 var change = new Change { PutInBefore = PutInMass, StoryBefore = Story, ClockBefore = cookery.Clock };
-                bool first = pieces.Count == 0 && changes.Count == 0;
+                bool first = batches.Count == 0 && changes.Count == 0;
                 RemoveAll(change);
                 Story = new Story();
                 cookery.SetClock(0.0);
-                float across = -0.5f * made.Sum(m => Room(m));
-                KitchenPiece last = null;
-                foreach (Made one in made)
-                {
-                    float x = made.Length == 1 ? 0f : across + 0.5f * Room(one);
-                    across += Room(one);
-                    Quaternion turn = made.Length == 1 ? Quaternion.Euler(0f, 20f, 0f) : Quaternion.Euler(0f, 90f, 0f);
-                    // A slice is thin along the potato, so it would stand on its edge.
-                    Double3 half = one.Food.Bounds.HalfSize;
-                    if (made.Length > 1 && half.X < half.Y - 1e-6) turn *= Quaternion.Euler(0f, 0f, 90f);
-                    last = Add(one, new Pose(startPosition + Vector3.right * x, turn), true, change);
-                    Settle(last);
-                }
-                PutInMass = made.Sum(m => m.Food.RawMass);
-                Story.Add(new Step { Kind = StepKind.Start, Text = description ?? $"Take 1 {made[0].Food.Kind.Name.ToLowerInvariant()} potato, {Story.Grams(PutInMass)}." });
+                Batch last = null;
+                for (int i = 0; i < made.Length; i++) last = Add(items[i].Name, made[i], Place.Board, change);
+                PutInMass = made.Sum(some => some.Sum(m => m.Count * m.Food.RawMass));
+                if (description != null) Story.Add(new Step { Kind = StepKind.Start, Text = description });
                 if (!first) Record(change);
                 Changed?.Invoke(last);
             });
-
-            // Each piece lies with its long side pointing away from the cook, so its depth is its room.
-            float Room(Made one)
-            {
-                Box box = one.Food.Bounds;
-                return (float)(2.0 * box.HalfSize.Z + 0.014) * SceneScale.UnitsPerMetre;
-            }
         }
 
         public void Undo()
         {
             if (!CanUndo) return;
+            cookery.Running?.Wait();
             Change change = changes[changes.Count - 1];
             changes.RemoveAt(changes.Count - 1);
-
-            Placed followed = null;
-            foreach (PieceModel model in change.After)
+            // Nothing may go in or out of a locked steamer, not even like this.
+            foreach (Batch batch in change.After)
             {
-                KitchenPiece piece = pieces.Find(p => p.Model == model);
-                Left?.Invoke(piece);
-                cookery.Leave(piece);
-                if (model == change.Continues) followed = new Placed { Pose = piece.Pose, Held = piece.Held };
-                pieces.Remove(piece);
-                Remove(piece.gameObject);
-                model.Destroy();
+                TakeOut(batch);
+                foreach (KitchenPiece piece in batch.Pieces) piece.Destroy();
             }
-
-            KitchenPiece selected = null;
-            foreach (Placed placed in change.Before)
-            {
-                Placed where = followed ?? placed;
-                selected = Add(placed.Model, where.Pose, true, null);
-                if (where.Held) continue;
-                LiftClear(selected);
-            }
+            foreach (Batch batch in change.Before) Return(batch, batch.Place == Place.Steamer && LidShut ? Place.Drawer : batch.Place);
             PutInMass = change.PutInBefore;
             if (change.StoryBefore != null)
             {
                 Story = change.StoryBefore;
                 cookery.SetClock(change.ClockBefore);
             }
-            else Story.TakeBack(change.Step, change.After.Select(model => model.Food.Id).ToArray());
+            else Story.TakeBack(change.Step, change.After.SelectMany(batch => batch.Pieces).Select(piece => piece.Food.Id).ToArray());
             Said?.Invoke("Undone. The food is as it was before that step.");
-            Changed?.Invoke(selected);
+            Changed?.Invoke(change.Before.LastOrDefault());
         }
 
         public void Save(string path, bool quietly = false)
@@ -403,20 +436,24 @@ namespace Cookin.Interaction
                 writer.Write(bath.Target);
                 writer.Write(bath.IsOn);
                 cookery.StorySoFar().Write(writer);
-                writer.Write(pieces.Count);
-                foreach (KitchenPiece piece in pieces)
+                writer.Write(batches.Count);
+                foreach (Batch batch in batches)
                 {
-                    PieceFile.Write(writer, piece.Settle());
-                    Pose pose = piece.Pose;
-                    for (int i = 0; i < 3; i++) writer.Write(pose.position[i]);
-                    for (int i = 0; i < 4; i++) writer.Write(pose.rotation[i]);
-                    writer.Write(piece.Held);
+                    writer.Write(batch.Name);
+                    writer.Write((byte)batch.Place);
+                    writer.Write(batch.Quarters);
+                    writer.Write(batch.Pieces.Count);
+                    foreach (KitchenPiece piece in batch.Pieces)
+                    {
+                        PieceFile.Write(writer, piece.Settle());
+                        writer.Write(piece.Count);
+                    }
                 }
             }
             // Only a complete file ever replaces the previous save.
             if (File.Exists(path)) File.Delete(path);
             File.Move(unfinished, path);
-            if (!quietly) Said?.Invoke($"Saved {pieces.Count} {(pieces.Count == 1 ? "piece" : "pieces")}.");
+            if (!quietly) Said?.Invoke($"Saved. {Story.Count(batches.Count, "portion")} of food.");
         }
 
         public void Load(string path)
@@ -428,7 +465,7 @@ namespace Cookin.Interaction
                 return;
             }
 
-            var loaded = new List<(Made made, Pose pose, bool held)>();
+            var loaded = new List<(string name, Made[] made, Place place, int quarters)>();
             int id = 0;
             double putIn = 0.0, clock = 0.0;
             Story story = null;
@@ -441,8 +478,8 @@ namespace Cookin.Interaction
                     using (var reader = new BinaryReader(File.OpenRead(path)))
                     {
                         string mark = reader.ReadString();
-                        if (mark != SaveMark && mark != MarkBeforeMicrowave && mark != MarkBeforeOven && mark != MarkBeforeOil) return;
-                        bool withOil = mark != MarkBeforeOil, newest = mark == SaveMark;
+                        if (mark != SaveMark && mark != MarkBeforePortions && mark != MarkBeforeMicrowave && mark != MarkBeforeOven && mark != MarkBeforeOil) return;
+                        bool withOil = mark != MarkBeforeOil, portions = mark == SaveMark, newest = portions || mark == MarkBeforePortions;
                         id = reader.ReadInt32();
                         putIn = reader.ReadDouble();
                         clock = reader.ReadDouble();
@@ -477,14 +514,20 @@ namespace Cookin.Interaction
                             bool on = reader.ReadBoolean();
                             restoreStove += () => cookery.Kitchen.Bath.Restore(Contents.Water, liquid, temperature, target, on);
                         }
-                        story = Story.Read(reader, withOil, newest);
-                        for (int left = reader.ReadInt32(); left > 0; left--)
+                        story = Story.Read(reader, withOil, newest, portions);
+                        if (portions)
                         {
-                            var made = new Made(PieceFile.Read(reader, withOil, newest));
-                            var position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                            var rotation = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
-                            loaded.Add((made, new Pose(position, rotation), reader.ReadBoolean()));
+                            for (int left = reader.ReadInt32(); left > 0; left--)
+                            {
+                                string name = reader.ReadString();
+                                var place = (Place)reader.ReadByte();
+                                int quarters = reader.ReadInt32();
+                                var shares = new Share[reader.ReadInt32()];
+                                for (int i = 0; i < shares.Length; i++) shares[i] = new Share(PieceFile.Read(reader, withOil, newest), reader.ReadInt32());
+                                loaded.Add((name, Made.From(shares), place, quarters));
+                            }
                         }
+                        else loaded.AddRange(ReadLoosePieces(reader, withOil, newest));
                     }
                     readable = true;
                 }
@@ -502,16 +545,47 @@ namespace Cookin.Interaction
                 var change = new Change { PutInBefore = PutInMass, StoryBefore = Story, ClockBefore = cookery.Clock };
                 RemoveAll(change);
                 nextId = Math.Max(nextId, id);
-                KitchenPiece last = null;
-                foreach (var piece in loaded) last = Add(piece.made, piece.pose, piece.held, change);
+                Batch last = null;
+                foreach (var one in loaded) last = Add(one.name, one.made, one.place, change, one.quarters, true);
                 PutInMass = putIn;
                 Story = story;
                 restoreStove();
                 cookery.SetClock(clock);
                 Record(change);
-                Said?.Invoke($"Loaded {loaded.Count} {(loaded.Count == 1 ? "piece" : "pieces")}.");
+                Said?.Invoke($"Loaded. {Story.Count(loaded.Count, "portion")} of food.");
                 Changed?.Invoke(last);
             });
+        }
+
+        /// <summary>
+        /// Older kitchens had single pieces lying in any way. Each becomes a portion of its own where it was, the same way up.
+        /// What was in the scrap tray goes into the drawer together.
+        /// </summary>
+        List<(string, Made[], Place, int)> ReadLoosePieces(BinaryReader reader, bool withOil, bool withPeel)
+        {
+            const float trayX = -290f, reachX = 85f, reachZ = 120f;
+            var loose = new List<(string, Made[], Place, int)>();
+            var scraps = new List<Share>();
+            for (int left = reader.ReadInt32(); left > 0; left--)
+            {
+                var share = new Share(PieceFile.Read(reader, withOil, withPeel), 1);
+                var position = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                var rotation = new Quaternion(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                reader.ReadBoolean();
+                Vector3 middle = (position + rotation * SceneScale.ToScene(share.Piece.CentreOfMass)) / SceneScale.UnitsPerMillimetre;
+                if (Mathf.Abs(middle.x - trayX) < reachX && Mathf.Abs(middle.z) < reachZ)
+                {
+                    scraps.Add(share);
+                    continue;
+                }
+                var made = new Made(share);
+                Double3 down = new Resting(share.Piece, made.Geometry.Surface, made.Geometry.Hull).Down;
+                bool over = (rotation * SceneScale.Direction(down)).y > 0f;
+                Spot spot = cookery.Kitchen.SpotOf(SceneScale.ToFood(middle * SceneScale.UnitsPerMillimetre));
+                loose.Add((share.Piece.Faces.All(face => face.IsSkin) ? "Potato" : "Piece", new[] { made }, PlaceFor(spot), over ? 2 : 0));
+            }
+            if (scraps.Count > 0) loose.Insert(0, ("Offcuts", Made.From(scraps), Place.Drawer, 0));
+            return loose;
         }
 
         void Run(Action work, Action then)
@@ -526,170 +600,158 @@ namespace Cookin.Interaction
             });
         }
 
-        KitchenPiece Add(Made made, Pose pose, bool held, Change change)
+        /// <summary>Puts food in the kitchen. If there is no room for it there, it goes into the drawer.</summary>
+        /// <param name="ownName">The name is already its own, as in a saved kitchen.</param>
+        Batch Add(string name, Made[] made, Place place, Change change, int quarters = 0, bool ownName = false)
         {
-            KitchenPiece piece = Add(new PieceModel(made.Geometry), pose, held, change);
-            if (made.Cooking != null) piece.Take(made.Cooking);
-            return piece;
+            var batch = new Batch(nextBatch++, ownName ? name : NameFor(name), made.Select(m => new KitchenPiece(new PieceModel(m.Geometry), m.Count)), place, quarters);
+            for (int i = 0; i < made.Length; i++)
+                if (made[i].Cooking != null) batch.Pieces[i].Take(made[i].Cooking);
+            change?.After.Add(batch);
+            Return(batch, place);
+            return batch;
         }
 
-        KitchenPiece Add(PieceModel model, Pose pose, bool held, Change change)
+        /// <summary>The second lot of small dice is called small dice 2, and so on.</summary>
+        string NameFor(string name)
         {
-            KitchenPiece piece = KitchenPiece.Create(model, pose, held, new[] { skin, flesh }, surface, transform);
-            pieces.Add(piece);
-            change?.After.Add(model);
-            return piece;
+            int last = name.LastIndexOf(' ');
+            if (last > 0 && int.TryParse(name.Substring(last + 1), out _)) name = name.Substring(0, last);
+            string free = name;
+            for (int i = 2; batches.Any(batch => batch.Name == free); i++) free = $"{name} {i}";
+            return free;
         }
 
-        void Remove(KitchenPiece piece, Change change)
+        void Return(Batch batch, Place place)
         {
-            Left?.Invoke(piece);
-            cookery.Leave(piece);
-            piece.Settle();
-            change.Before.Add(new Placed { Model = piece.Model, Pose = piece.Pose, Held = piece.Held });
-            pieces.Remove(piece);
-            Remove(piece.gameObject);
+            batches.Add(batch);
+            pieces.AddRange(batch.Pieces);
+            foreach (KitchenPiece piece in batch.Pieces) piece.Gone = false;
+            if (!Lay(batch, place)) Lay(batch, Place.Drawer);
         }
 
-        static void Remove(GameObject piece)
+        void Remove(Batch batch, Change change)
         {
-            // Destruction waits until the end of the frame, so stop it colliding with its replacement now.
-            piece.SetActive(false);
-            Destroy(piece);
+            TakeOut(batch);
+            foreach (KitchenPiece piece in batch.Pieces) piece.Rest();
+            change.Before.Add(batch);
+        }
+
+        void TakeOut(Batch batch)
+        {
+            foreach (KitchenPiece piece in batch.Pieces)
+            {
+                Left?.Invoke(piece);
+                cookery.Leave(piece);
+                piece.Gone = true;
+                pieces.Remove(piece);
+            }
+            batches.Remove(batch);
         }
 
         void RemoveAll(Change change)
         {
-            foreach (KitchenPiece piece in pieces.ToArray()) Remove(piece, change);
+            foreach (Batch batch in batches.ToArray()) Remove(batch, change);
         }
 
         void Record(Change change)
         {
             changes.Add(change);
             if (changes.Count <= UndoLimit) return;
-            foreach (Placed placed in changes[0].Before) placed.Model.Destroy();
+            Forget(changes[0]);
             changes.RemoveAt(0);
         }
 
-        /// <summary>Raises a piece until nothing is inside it, then sets it down on whatever is below.</summary>
-        void LiftClear(KitchenPiece piece)
+        static void Forget(Change change)
         {
-            piece.Place(piece.transform.position + Vector3.up * (150f * SceneScale.UnitsPerMillimetre), piece.transform.rotation);
-            Settle(piece);
+            foreach (Batch batch in change.Before)
+                foreach (KitchenPiece piece in batch.Pieces) piece.Destroy();
         }
 
-        static void Settle(KitchenPiece piece)
+        /// <summary>Lays food out in rows and layers. False when there is no room, and then nothing has moved.</summary>
+        bool Lay(Batch batch, Place place)
         {
-            float room = piece.RoomBelow(400f * SceneScale.UnitsPerMillimetre) - 0.5f * SceneScale.UnitsPerMillimetre;
-            piece.Place(piece.transform.position + Vector3.down * room, piece.transform.rotation);
-            piece.Hold(false);
-        }
-
-        public void PutInTray(KitchenPiece piece)
-        {
-            // Successive scraps go to different spots so they pile up instead of overlapping.
-            float across = Mathf.Repeat(scraps * 0.618f, 1f) - 0.5f, along = Mathf.Repeat(scraps * 0.414f, 1f) - 0.5f;
-            scraps++;
-            SetDown(piece, trayCentre + new Vector3(across * trayReach.x, 0f, along * trayReach.y));
-        }
-
-        /// <summary>Puts pieces somewhere, each on the lowest free spot there, so they spread out before they pile up.</summary>
-        public void Send(IReadOnlyList<KitchenPiece> which, Place to)
-        {
-            // Large pieces first; small ones fit in between.
-            foreach (KitchenPiece piece in which.OrderByDescending(p => p.Food.Volume))
+            if (place == Place.Drawer)
             {
-                Vector2 half = new Vector2(piece.Bounds.extents.x, piece.Bounds.extents.z);
-                (Vector3 centre, Vector2 reach) = Room(to);
-                bool round = to == Place.Pot || to == Place.Pan || to == Place.Steamer || to == Place.Bath;
-                reach = round ? Vector2.one * Mathf.Max(0f, reach.x - half.magnitude) : Vector2.Max(reach - half, Vector2.zero);
-
-                piece.Hold(true);
-                Vector3 best = centre;
-                float lowest = float.MaxValue;
-                for (int i = 0; i < SpotsTried; i++)
-                {
-                    // A sunflower's seeds: evenly spread, starting from the middle.
-                    float away = Mathf.Sqrt(i / (float)SpotsTried), angle = i * 2.39996f;
-                    Vector3 spot = centre + new Vector3(away * Mathf.Cos(angle) * reach.x, 0f, away * Mathf.Sin(angle) * reach.y);
-                    piece.Place(piece.transform.position + spot + Vector3.up * DropHeight - piece.CentreOfMass, piece.transform.rotation);
-                    float height = -piece.RoomBelow(2f * DropHeight);
-                    if (height > lowest - 0.5f * SceneScale.UnitsPerMillimetre) continue;
-                    lowest = height;
-                    best = spot;
-                }
-                SetDown(piece, best);
+                foreach (KitchenPiece piece in batch.Pieces) piece.Lay(null, 0.0);
+                batch.Place = place;
+                return true;
             }
-        }
-
-        const int SpotsTried = 48;
-        const float DropHeight = 200f * SceneScale.UnitsPerMillimetre;
-
-        (Vector3 centre, Vector2 reach) Room(Place place)
-        {
-            Spot spot = SpotFor(place);
-            if (spot != Spot.Air) return (cookery.FloorOf(spot), cookery.ReachOf(spot));
-            switch (place)
+            Room room = RoomAt(place);
+            Lying[][] others = batches.Where(other => other != batch && other.Place == place).Select(other => other.Pieces.SelectMany(piece => piece.Taken()).ToArray()).Where(lying => lying.Length > 0).ToArray();
+            var heights = new List<double>();
+            foreach (KitchenPiece piece in batch.Pieces) heights.AddRange(Enumerable.Repeat(piece.Height, piece.Count));
+            Double3[] spots = Arrangement.LayApart(room, others.Select(Arrangement.Around).ToList(), others.SelectMany(lying => lying).ToList(), batch.Pieces.Max(piece => piece.Length), batch.Pieces.Max(piece => piece.Width), heights);
+            if (spots == null) return false;
+            batch.Place = place;
+            int next = 0;
+            foreach (KitchenPiece piece in batch.Pieces)
             {
-                case Place.Scale: return (scaleCentre, scaleReach);
-                case Place.Tray: return (trayCentre, 0.5f * trayReach);
-                default: return (new Vector3(startPosition.x, 0f, startPosition.z), boardReach);
+                piece.Lay(spots.AsSpan(next, piece.Count).ToArray(), room.Centre.Y);
+                next += piece.Count;
             }
+            return true;
         }
+
+        /// <summary>Puts food somewhere else.</summary>
+        /// <returns>True when all of it went there.</returns>
+        public bool Send(IReadOnlyList<Batch> which, Place to)
+        {
+            string refusal = null;
+            double moved = 0.0;
+            foreach (Batch batch in which)
+            {
+                string why = WhyNotMove(batch, to);
+                if (why == null && !Lay(batch, to)) why = Rules.NoRoom(to);
+                if (why == null) moved += batch.Reading.Mass;
+                else refusal = why;
+            }
+            if (refusal != null) Said?.Invoke(refusal);
+            if (moved > 0.0 && to != Place.Drawer) PutDown?.Invoke(moved);
+            return refusal == null;
+        }
+
+        /// <summary>Turns every piece over where it lies. In a heap, what was at the bottom comes to the top.</summary>
+        public void Turn(Batch batch, bool quarter)
+        {
+            string why = WhyNotTurn(batch, quarter);
+            if (why != null)
+            {
+                Said?.Invoke(why);
+                return;
+            }
+            int before = batch.Quarters;
+            batch.Quarters = (before + (quarter ? 1 : 2)) % 4;
+            bool heap = batch.Pieces.SelectMany(piece => piece.Spots).Select(spot => spot.Y).Distinct().Count() > 1;
+            if (heap) batch.Pieces.Reverse();
+            if (Lay(batch, batch.Place)) return;
+            batch.Quarters = before;
+            if (heap) batch.Pieces.Reverse();
+            Lay(batch, batch.Place);
+            Said?.Invoke(Rules.NoRoom(batch.Place));
+        }
+
+        Room RoomAt(Place place)
+        {
+            if (place == Place.Board) return new Room(SceneScale.ToFood(boardCentre), boardReach.x / SceneScale.UnitsPerMetre, boardReach.y / SceneScale.UnitsPerMetre, HeapOnBoard, false);
+            if (place == Place.Scale) return new Room(SceneScale.ToFood(scaleCentre), scaleReach.x / SceneScale.UnitsPerMetre, scaleReach.y / SceneScale.UnitsPerMetre, HeapOnBoard, false);
+            return cookery.Kitchen.RoomAt(SpotFor(place));
+        }
+
+        static readonly Dictionary<Place, Spot> Heating = new Dictionary<Place, Spot>
+        {
+            [Place.Pot] = Spot.Pot, [Place.Pan] = Spot.Pan, [Place.Oven] = Spot.Oven, [Place.AirFryer] = Spot.AirFryer,
+            [Place.Steamer] = Spot.Steamer, [Place.Microwave] = Spot.Microwave, [Place.Bath] = Spot.Bath
+        };
 
         /// <summary>What heats food at this place, or Air where nothing does.</summary>
-        public static Spot SpotFor(Place place)
-        {
-            switch (place)
-            {
-                case Place.Pot: return Spot.Pot;
-                case Place.Pan: return Spot.Pan;
-                case Place.Oven: return Spot.Oven;
-                case Place.AirFryer: return Spot.AirFryer;
-                case Place.Steamer: return Spot.Steamer;
-                case Place.Microwave: return Spot.Microwave;
-                case Place.Bath: return Spot.Bath;
-                default: return Spot.Air;
-            }
-        }
-
-        /// <summary>Where a piece is now.</summary>
-        public Place PlaceOf(KitchenPiece piece)
-        {
-            Spot spot = cookery.SpotOf(piece);
-            foreach (Place place in new[] { Place.Pot, Place.Pan, Place.Oven, Place.AirFryer, Place.Steamer, Place.Microwave, Place.Bath })
-                if (spot == SpotFor(place)) return place;
-            if (IsInTray(piece)) return Place.Tray;
-            Vector3 from = piece.CentreOfMass - scaleCentre;
-            return Mathf.Abs(from.x) < scaleReach.x && Mathf.Abs(from.z) < scaleReach.y ? Place.Scale : Place.Board;
-        }
-
-        /// <summary>Turns a piece over where it lies.</summary>
-        public void TurnOver(KitchenPiece piece, Quaternion turn)
-        {
-            piece.Hold(true);
-            piece.Turn(turn);
-            LiftClear(piece);
-        }
-
-        /// <summary>Lowers a piece from above onto whatever is at that place.</summary>
-        public void SetDown(KitchenPiece piece, Vector3 spot)
-        {
-            piece.Hold(true);
-            piece.Place(piece.transform.position + spot - piece.CentreOfMass, piece.transform.rotation);
-            LiftClear(piece);
-        }
-
-        public bool IsInTray(KitchenPiece piece)
-        {
-            Vector3 from = piece.CentreOfMass - trayCentre;
-            return Mathf.Abs(from.x) < 0.9f * trayReach.x && Mathf.Abs(from.z) < 0.8f * trayReach.y;
-        }
+        public static Spot SpotFor(Place place) => Heating.TryGetValue(place, out Spot spot) ? spot : Spot.Air;
+        static Place PlaceFor(Spot spot) => Heating.FirstOrDefault(pair => pair.Value == spot).Key;
 
         public static PieceNote Note(KitchenPiece piece)
         {
             PieceModel model = piece.Model;
-            return new PieceNote { Id = piece.Food.Id, Mass = piece.Reading.Mass, Length = model.Length, Width = model.Width, Thickness = model.Thickness, Oil = piece.Reading.Oil };
+            return new PieceNote { Id = piece.Food.Id, Mass = piece.Reading.Mass, Length = model.Length, Width = model.Width, Thickness = model.Thickness, Oil = piece.Reading.Oil, Count = piece.Count };
         }
 
         public static string Grams(double kilograms) => $"{kilograms * 1000.0:F2} g";

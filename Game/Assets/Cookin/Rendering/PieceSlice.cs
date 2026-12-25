@@ -12,22 +12,21 @@ namespace Cookin.Rendering
         static readonly int State = Shader.PropertyToID("_State"), Shape = Shader.PropertyToID("_Shape"), RawColour = Shader.PropertyToID("_BaseColor");
         static Mesh quad;
 
-        readonly GameObject view;
         readonly Material material, source;
         Texture2D shape, state;
         byte[] shapePixels;
         ushort[] statePixels;
 
-        public PieceSlice(Transform piece, Material slice, Color flesh)
+        public static Mesh Quad => quad ? quad : quad = MakeQuad();
+        public Material Material => material;
+        /// <summary>Where the quad goes in the food's own frame.</summary>
+        public Matrix4x4 Place { get; private set; }
+
+        public PieceSlice(Material slice, Color flesh)
         {
-            view = new GameObject("Slice", typeof(MeshFilter), typeof(MeshRenderer));
-            view.transform.SetParent(piece, false);
-            if (!quad) quad = MakeQuad();
-            view.GetComponent<MeshFilter>().sharedMesh = quad;
             source = slice;
             material = new Material(slice);
             material.SetColor(RawColour, flesh);
-            view.GetComponent<MeshRenderer>().sharedMaterial = material;
         }
 
         static Mesh MakeQuad() => new Mesh
@@ -89,9 +88,9 @@ namespace Cookin.Rendering
             state.SetPixelData(statePixels, 0);
             state.Apply(false);
 
-            view.transform.localPosition = SceneScale.ToScene(through + right * (left + 0.5 * width) + up * (bottom + 0.5 * height));
-            view.transform.localRotation = Quaternion.LookRotation(SceneScale.Direction(Double3.Cross(right, up)), SceneScale.Direction(up));
-            view.transform.localScale = new Vector3((float)width, (float)height, 1f) * SceneScale.UnitsPerMetre;
+            Place = Matrix4x4.TRS(SceneScale.ToScene(through + right * (left + 0.5 * width) + up * (bottom + 0.5 * height)),
+                Quaternion.LookRotation(SceneScale.Direction(Double3.Cross(right, up)), SceneScale.Direction(up)),
+                new Vector3((float)width, (float)height, 1f) * SceneScale.UnitsPerMetre);
         }
 
         static CellReading Raw(FoodPiece food)
@@ -114,7 +113,6 @@ namespace Cookin.Rendering
             Object.Destroy(shape);
             Object.Destroy(state);
             Object.Destroy(material);
-            Object.Destroy(view);
         }
     }
 }

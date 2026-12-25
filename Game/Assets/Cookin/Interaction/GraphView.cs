@@ -14,7 +14,7 @@ namespace Cookin.Interaction
             public List<float> Seconds, Values;
         }
 
-        const float Left = 68f, Right = 86f, Top = 12f, Bottom = 30f;
+        const float Left = 68f, Right = 130f, Top = 12f, Bottom = 30f;
         static readonly Color Grid = new Color(0.15f, 0.13f, 0.12f, 0.12f), Cross = new Color(0.15f, 0.13f, 0.12f, 0.55f);
         static readonly float[] NiceSteps = { 1f, 2f, 5f, 10f };
 

@@ -111,6 +111,30 @@ namespace Cookin.Simulation
 
         public HotBox BoxAt(Spot spot) => spot == Spot.Oven ? Oven : spot == Spot.AirFryer ? AirFryer : null;
 
+        /// <summary>Where food can lie at this spot. Food piled any higher would be in the way of the lid, the door or the rim.</summary>
+        public Room RoomAt(Spot spot)
+        {
+            const double heap = 0.10;
+            switch (spot)
+            {
+                case Spot.Pot: return new Room(Pot.Floor, Pot.Radius, Pot.Radius, Pot.Depth, true);
+                case Spot.Pan: return new Room(Pan.Floor, Pan.Radius, Pan.Radius, Pan.Depth, true);
+                case Spot.Bath: return new Room(Bath.Floor, Bath.Radius, Bath.Radius, Bath.Depth, true);
+                case Spot.Steamer: return new Room(Steamer.Shelf, SteamerRadius, SteamerRadius, Steamer.LidHeight, true);
+                case Spot.Oven: return new Room(Oven.Shelf, OvenHalfWidth, OvenHalfDepth, heap, false);
+                case Spot.AirFryer: return new Room(AirFryer.Shelf, FryerHalfWidth, FryerHalfWidth, FryerHeight, false);
+                case Spot.Microwave: return new Room(Microwave.Shelf, MicrowaveHalfWidth, MicrowaveHalfWidth, heap, false);
+                default: throw new ArgumentOutOfRangeException(nameof(spot), spot, "Only for places that heat food.");
+            }
+        }
+
+        /// <summary>Whether a pot of liquid runs over once this much food, in m3, is under its surface.</summary>
+        public bool RunsOver(Spot spot, double food)
+        {
+            if (!(HeaterAt(spot) is Vessel vessel) || vessel.IsShallow || vessel.Contents == Contents.Nothing) return false;
+            return (vessel.LiquidMass / vessel.LiquidDensity + food) / (Math.PI * vessel.Radius * vessel.Radius) > vessel.Depth;
+        }
+
         static bool IsIn(Vessel vessel, Double3 point)
         {
             double x = point.X - vessel.Floor.X, z = point.Z - vessel.Floor.Z, height = point.Y - vessel.Floor.Y;

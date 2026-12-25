@@ -33,7 +33,10 @@ namespace Cookin.Interaction
             public PieceModel Model;
             public PieceCooking Cooking;
             public Placement Place;
-            /// <summary>Height of its middle, in metres.</summary>
+            /// <summary>How many pieces it stands for. Where the others lie matters only to microwaves.</summary>
+            public int Count;
+            public Placement[] Others;
+            /// <summary>Average height of their middles, in metres.</summary>
             public double Height;
             public Spot Spot;
             public double Heat;
@@ -41,7 +44,7 @@ namespace Cookin.Interaction
             public double Above;
         }
 
-        /// <summary>One piece's time in a pot or pan, for the recipe.</summary>
+        /// <summary>The time some food spends in the heat, for the recipe.</summary>
         sealed class Visit
         {
             public Step Step;
@@ -133,6 +136,7 @@ namespace Cookin.Interaction
             }
             if (worktop.Busy) return;
             while (orders.Count > 0) orders.Dequeue()();
+            FloatFood();
             Quiet?.Invoke();
             if (now - lastBatch >= ShortestWait) Begin(now);
         }
@@ -145,21 +149,19 @@ namespace Cookin.Interaction
             lastBatch = now;
 
             jobs = new List<Job>();
-            double sunk = 0.0;
             foreach (KitchenPiece piece in worktop.Pieces)
             {
-                Placement place = piece.Placement;
                 Spot spot = SpotOf(piece);
                 Track(piece, spot);
-                if (spot == Spot.Pot) sunk += piece.Reading.Volume * piece.Sunk;
                 bool heating = spot != Spot.Air && (Kitchen.HeaterAt(spot).Temperature > CoolEnough || spot == Spot.Microwave && Kitchen.Microwave.IsOn);
                 bool cooling = piece.Cooking != null && piece.Reading.Hottest > CoolEnough;
                 bool unknown = piece.Cooking == null && !piece.Food.IsRaw;
-                if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = place, Height = place.ToKitchen(piece.Food.CentreOfMass).Y, Spot = spot });
+                if (batchSeconds > 0.0 ? heating || cooling || unknown : unknown) 
+                    jobs.Add(new Job { Piece = piece, Model = piece.Model, Cooking = piece.Cooking, Place = piece.Placement, Count = piece.Count, Others = spot == Spot.Microwave ? piece.OtherPlacements() : null, Height = piece.MeanHeight, Spot = spot });
             }
 
             if (batchSeconds == 0.0 && jobs.Count == 0) return;
-            double seconds = batchSeconds, level = Kitchen.Pot.Level(sunk);
+            double seconds = batchSeconds, level = PotLevel;
             List<Job> work = jobs;
             batch = Workers.Run(() =>
             {
@@ -185,15 +187,16 @@ namespace Cookin.Interaction
                 double potHeat = 0.0, panHeat = 0.0, ovenHeat = 0.0, ovenSteam = 0.0, fryerHeat = 0.0, fryerSteam = 0.0, steamTaken = 0.0, bathHeat = 0.0, waveHeat = 0.0, waveSteam = 0.0;
                 foreach (Job job in work)
                 {
-                    if (job.Spot == Spot.Pot) potHeat += job.Heat;
-                    if (job.Spot == Spot.Pan) panHeat += job.Heat;
-                    if (job.Spot == Spot.Oven) (ovenHeat, ovenSteam) = (ovenHeat + job.Heat, ovenSteam + job.Cooking.SteamGiven);
-                    if (job.Spot == Spot.AirFryer) (fryerHeat, fryerSteam) = (fryerHeat + job.Heat, fryerSteam + job.Cooking.SteamGiven);
-                    if (job.Spot == Spot.Bath) bathHeat += job.Heat;
+                    double heat = job.Count * job.Heat, steam = job.Count * job.Cooking.SteamGiven;
+                    if (job.Spot == Spot.Pot) potHeat += heat;
+                    if (job.Spot == Spot.Pan) panHeat += heat;
+                    if (job.Spot == Spot.Oven) (ovenHeat, ovenSteam) = (ovenHeat + heat, ovenSteam + steam);
+                    if (job.Spot == Spot.AirFryer) (fryerHeat, fryerSteam) = (fryerHeat + heat, fryerSteam + steam);
+                    if (job.Spot == Spot.Bath) bathHeat += heat;
                     // Only the heat that food swaps with the air counts here, not what the waves make inside it.
-                    if (job.Spot == Spot.Microwave) (waveHeat, waveSteam) = (waveHeat + job.Heat - job.Cooking.Grid.MicrowavePower * step, waveSteam + job.Cooking.SteamGiven);
-                    if (job.Spot == Spot.Steamer) steamTaken -= job.Cooking.SteamGiven;
-                    if (job.Cooking.OilTaken != 0.0) job.Cooking.Fryer?.GiveOil(job.Cooking.OilTaken);
+                    if (job.Spot == Spot.Microwave) (waveHeat, waveSteam) = (waveHeat + heat - job.Count * job.Cooking.Grid.MicrowavePower * step, waveSteam + steam);
+                    if (job.Spot == Spot.Steamer) steamTaken -= steam;
+                    if (job.Cooking.OilTaken != 0.0) job.Cooking.Fryer?.GiveOil(job.Count * job.Cooking.OilTaken);
                 }
                 Kitchen.Pot.Advance(step, potHeat);
                 Kitchen.Pan.Advance(step, panHeat);
@@ -213,8 +216,8 @@ namespace Cookin.Interaction
             foreach (Job job in work)
                 if (job.Spot != Spot.Microwave) job.Cooking.Grid.StopMicrowaves();
             bool same = inside.Length == microwaved.Length;
-            for (int i = 0; i < inside.Length && same; i++) same = inside[i].Cooking.Grid == microwaved[i].Grid && Near(inside[i].Place, microwaved[i].Place);
-            if (!same) microwaved = inside.Select(job => new Microwave.Item(job.Cooking.Grid, job.Place)).ToArray();
+            for (int i = 0; i < inside.Length && same; i++) same = inside[i].Cooking.Grid == microwaved[i].Grid && inside[i].Others.Length == microwaved[i].Others.Length && Near(inside[i].Place, microwaved[i].Place);
+            if (!same) microwaved = inside.Select(job => new Microwave.Item(job.Cooking.Grid, job.Place, job.Others)).ToArray();
             return !same;
 
             bool Near(Placement a, Placement b)
@@ -228,7 +231,7 @@ namespace Cookin.Interaction
         static void StackUp(List<Job> work, Spot spot)
         {
             Job[] inside = work.Where(job => job.Spot == spot).ToArray();
-            double[] above = HotBox.HeatAbove(inside.Select(job => job.Height).ToArray(), inside.Select(job => job.Cooking.HeatRate).ToArray());
+            double[] above = HotBox.HeatAbove(inside.Select(job => job.Height).ToArray(), inside.Select(job => job.Count * job.Cooking.HeatRate).ToArray());
             for (int i = 0; i < inside.Length; i++) inside[i].Above = above[i];
         }
 
@@ -243,7 +246,7 @@ namespace Cookin.Interaction
                 longestBatch = Math.Clamp(longestBatch * Math.Clamp(GoodDuration / Math.Max(batchDuration, 0.001), 0.5, 1.5), 0.2, 20.0);
 
             foreach (Job job in jobs)
-                if (job.Piece && job.Piece.Model == job.Model) job.Piece.Take(job.Cooking);
+                if (!job.Piece.Gone) job.Piece.Take(job.Cooking);
             foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
             {
                 Step step = visit.Value.Step;
@@ -302,67 +305,53 @@ namespace Cookin.Interaction
             return step.Medium < 45.0 ? null : step;
         }
 
-        /// <summary>Whether a piece, as it is now, has been at this spot in the heat long enough to count.</summary>
-        public bool HasBeenIn(KitchenPiece piece, Spot spot) =>
-            visits.TryGetValue(piece, out Visit visit) && visit.Step.Spot == spot
-            || worktop.Story.Steps.Any(step => step.Kind == StepKind.Heat && step.Spot == spot && step.Pieces[0].Id == piece.Food.Id);
-
         /// <summary>Everything done so far, counting food that is still in the heat as if it came out now.</summary>
         public Story StorySoFar()
         {
             Story story = worktop.Story.Copy();
             foreach (KeyValuePair<KitchenPiece, Visit> visit in visits)
             {
-                if (!visit.Key) continue;
+                if (visit.Key.Gone) continue;
                 Step step = Close(visit.Key, new Visit { Step = visit.Value.Step.Copy(), MediumTimesSeconds = visit.Value.MediumTimesSeconds });
                 if (step != null) story.Add(step);
             }
             return story;
         }
 
-        void FixedUpdate()
+        /// <summary>Works out what is under the liquid in the pot. Food that has become lighter than the liquid rises to the top.</summary>
+        void FloatFood()
         {
             Vessel pot = Kitchen.Pot;
-            bool liquid = pot.Contents != Contents.Nothing && pot.LiquidMass > 0.0;
-            double sunk = 0.0;
-            foreach (KitchenPiece piece in worktop.Pieces) sunk += piece.Reading.Volume * piece.Sunk;
-            float surface = potFloor.y + (float)pot.Level(sunk) * SceneScale.UnitsPerMetre, churn = Churn;
-            foreach (KitchenPiece piece in worktop.Pieces)
+            double level = pot.Contents == Contents.Nothing || pot.LiquidMass <= 0.0 ? 0.0 : PotLevel;
+            foreach (Batch batch in worktop.Batches)
             {
-                if (liquid && IsOverPot(piece)) piece.Float(surface, (float)pot.LiquidDensity, churn);
-                else piece.LeaveLiquid();
+                if (batch.Place != Place.Pot)
+                {
+                    foreach (KitchenPiece piece in batch.Pieces) piece.Float(0.0, 0.0);
+                    continue;
+                }
+                PieceReading all = batch.Reading;
+                double lightness = 1.0 - all.Mass / all.Volume / pot.LiquidDensity, top = 0.0, height = 0.0, wanted = 0.0;
+                foreach (KitchenPiece piece in batch.Pieces) (top, height) = (Math.Max(top, piece.Top), Math.Max(height, piece.HeightNow));
+                if (level > 0.0 && lightness > 0.0) wanted = Math.Max(0.0, level + lightness * height - top);
+                float now = Mathf.MoveTowards(rises.TryGetValue(batch, out float before) ? before : 0f, (float)wanted, FloatSpeed * Time.deltaTime * Mathf.Max(1, Speed));
+                rises[batch] = now;
+                foreach (KitchenPiece piece in batch.Pieces) piece.Float(now, pot.Floor.Y + level);
             }
+            foreach (Batch gone in rises.Keys.Where(batch => batch.Place != Place.Pot || batch.Pieces[0].Gone).ToArray()) rises.Remove(gone);
+            sunk = worktop.Pieces.Where(piece => piece.Batch.Place == Place.Pot).Sum(piece => piece.Count * piece.Reading.Volume * piece.Sunk);
         }
+
+        /// <summary>In metres a second. Only for the eye.</summary>
+        const float FloatSpeed = 0.05f;
+        readonly Dictionary<Batch, float> rises = new Dictionary<Batch, float>();
+        double sunk;
+
+        /// <summary>Height of the liquid in the pot with the food in it, in metres.</summary>
+        public double PotLevel => Kitchen.Pot.Level(sunk);
 
         /// <summary>Middle of the floor or shelf that food lies on, in the scene.</summary>
-        public Vector3 FloorOf(Spot spot)
-        {
-            switch (spot)
-            {
-                case Spot.Pan: return panFloor;
-                case Spot.Oven: return ovenShelf;
-                case Spot.AirFryer: return fryerShelf;
-                case Spot.Microwave: return microwaveShelf;
-                case Spot.Bath: return bathFloor;
-                case Spot.Steamer: return steamerFloor + Vector3.up * ((float)Steamer.ShelfHeight * SceneScale.UnitsPerMetre);
-                default: return potFloor;
-            }
-        }
-
-        /// <summary>From that middle to the sides, in the scene. A round place has its radius twice.</summary>
-        public Vector2 ReachOf(Spot spot)
-        {
-            HotBox box = Kitchen.BoxAt(spot);
-            if (box != null) return new Vector2((float)box.HalfWidth, (float)box.HalfDepth) * SceneScale.UnitsPerMetre;
-            if (spot == Spot.Microwave) return Vector2.one * ((float)Kitchen.MicrowaveHalfWidth * SceneScale.UnitsPerMetre);
-            return Vector2.one * ((spot == Spot.Pan ? panRadius : spot == Spot.Bath ? (float)Kitchen.BathRadius : spot == Spot.Steamer ? (float)Kitchen.SteamerRadius : potRadius) * SceneScale.UnitsPerMetre);
-        }
-
-        bool IsOverPot(KitchenPiece piece)
-        {
-            Vector3 from = piece.CentreOfMass - potFloor;
-            return new Vector2(from.x, from.z).magnitude < potRadius * SceneScale.UnitsPerMetre && from.y > -0.1f && from.y < potDepth * SceneScale.UnitsPerMetre;
-        }
+        public Vector3 FloorOf(Spot spot) => SceneScale.ToScene(Kitchen.RoomAt(spot).Centre);
 
         /// <summary>How strongly the pot is stirring itself, 0 to 1.</summary>
         public float Churn => ChurnOf(Kitchen.Pot);

@@ -35,7 +35,7 @@ namespace Cookin.Interaction
 
             double given = 0.0;
             foreach (KitchenPiece piece in worktop.Pieces)
-                if (piece.Cooking != null && cookery.SpotOf(piece) == spot) given += piece.Cooking.SteamRate;
+                if (piece.Cooking != null && cookery.SpotOf(piece) == spot) given += piece.Count * piece.Cooking.SteamRate;
             float perSecond = Mathf.Max((float)given * 1000f * PerGram, 0f);
             if (liquid)
             {

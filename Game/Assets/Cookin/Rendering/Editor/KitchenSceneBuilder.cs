@@ -33,8 +33,6 @@ namespace Cookin.Rendering.Editor
         static Vector3 MicrowaveShelf => Millimetres(1790f, 30f, 440f);
         static Vector3 BathFloor => Millimetres(2110f, HobTop + BaseThickness, 440f);
 
-        static Vector3 TrayCentre => Millimetres(-290f, 0f, 0f);
-
         [MenuItem("Cooking Simulator/Rebuild Kitchen Scene")]
         public static void Build()
         {
@@ -44,9 +42,7 @@ namespace Cookin.Rendering.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             AddCameraAndLight();
             AddTableAndBoard();
-            AddTray();
-            AddKnife();
-            AddCookAndTools(AddStove());
+            AddCook(AddStove());
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
@@ -80,20 +76,6 @@ namespace Cookin.Rendering.Editor
             AddBox("Board", new Vector3(0f, BoardTop / 2f, 0f), new Vector3(360f, BoardTop, 240f), Paint("Board", 0.36f, 0.23f, 0.14f));
         }
 
-        /// <summary>Peelings and scoops land here, so everything taken off can still be weighed.</summary>
-        static void AddTray()
-        {
-            Transform tray = new GameObject("Tray").transform;
-            tray.position = TrayCentre;
-            Material paint = Paint("Tray", 0.70f, 0.73f, 0.76f);
-            const float x = 85f, z = 120f, wall = 3f, height = 30f;
-            AddBox("Floor", new Vector3(0f, wall / 2f, 0f), new Vector3(2f * x, wall, 2f * z), paint, tray);
-            AddBox("Left", new Vector3(-x, height / 2f, 0f), new Vector3(wall, height, 2f * z), paint, tray);
-            AddBox("Right", new Vector3(x, height / 2f, 0f), new Vector3(wall, height, 2f * z), paint, tray);
-            AddBox("Back", new Vector3(0f, height / 2f, z), new Vector3(2f * x + wall, height, wall), paint, tray);
-            AddBox("Front", new Vector3(0f, height / 2f, -z), new Vector3(2f * x + wall, height, wall), paint, tray);
-        }
-
         static (Worktop, Cookery) AddStove()
         {
             var worktop = new GameObject("Worktop").AddComponent<Worktop>();
@@ -124,7 +106,6 @@ namespace Cookin.Rendering.Editor
             GameObject pot = AddMesh("Steamer", VesselMesh("Steamer", radius, depth, 0f), new[] { SeeThrough(Paint("Steamer", 0.72f, 0.80f, 0.84f, 0.25f)) });
             pot.transform.SetParent(stove, false);
             pot.transform.position = SteamerFloor;
-            pot.AddComponent<MeshCollider>().sharedMesh = pot.GetComponent<MeshFilter>().sharedMesh;
             GameObject plate = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             plate.name = "Steamer Shelf";
             plate.transform.SetParent(stove, false);
@@ -132,9 +113,6 @@ namespace Cookin.Rendering.Editor
             plate.transform.localScale = new Vector3(2f * radius - 2f, 1.5f, 2f * radius - 2f) * SceneScale.UnitsPerMillimetre;
             plate.GetComponent<Renderer>().sharedMaterial = metal;
             Object.DestroyImmediate(plate.GetComponent<Collider>());
-            MeshCollider solid = plate.AddComponent<MeshCollider>();
-            solid.sharedMesh = plate.GetComponent<MeshFilter>().sharedMesh;
-            solid.convex = true;
             Renderer ring = AddDisc("Steamer Ring", radius * 1.12f, Unlit("Steamer Ring", new Color(0.2f, 0.05f, 0.04f)), stove);
             ring.transform.position = Millimetres(1450f, HobTop + 0.6f, 440f);
             Renderer water = AddDisc("Steamer Water", radius - 0.5f, SeeThrough(Paint("Steamer Water", 0.55f, 0.75f, 0.88f, 0.30f)), stove);
@@ -147,7 +125,6 @@ namespace Cookin.Rendering.Editor
             GameObject bath = AddMesh("Bath", VesselMesh("Bath", bathRadius, bathDepth, 0f), new[] { SeeThrough(Paint("Bath", 0.66f, 0.76f, 0.86f, 0.25f)) });
             bath.transform.SetParent(stove, false);
             bath.transform.position = BathFloor;
-            bath.AddComponent<MeshCollider>().sharedMesh = bath.GetComponent<MeshFilter>().sharedMesh;
             Renderer bathRing = AddDisc("Bath Ring", bathRadius * 1.12f, Unlit("Bath Ring", new Color(0.2f, 0.05f, 0.04f)), stove);
             bathRing.transform.position = Millimetres(2110f, HobTop + 0.6f, 440f);
             Renderer bathWater = AddDisc("Bath Water", bathRadius - 0.5f, SeeThrough(Paint("Bath Water", 0.50f, 0.72f, 0.90f, 0.30f)), stove);
@@ -165,12 +142,9 @@ namespace Cookin.Rendering.Editor
                 AddBox(name + " Left", new Vector3(-x - wall / 2f, (height - below) / 2f, 0f), new Vector3(wall, height + below, 2f * (z + wall)), body, box);
                 AddBox(name + " Right", new Vector3(x + wall / 2f, (height - below) / 2f, 0f), new Vector3(wall, height + below, 2f * (z + wall)), body, box);
                 AddBox(name + " Back", new Vector3(0f, (height - below) / 2f, z + wall / 2f), new Vector3(2f * x, height + below, wall), body, box);
-                // The front keeps food in, but food may be put in through the top.
                 AddBox(name + " Front", new Vector3(0f, (height - below) / 2f, -z - wall / 2f), new Vector3(2f * x, height + below, wall), glass, box);
-                GameObject top = AddBox(name + " Top", new Vector3(0f, height + 2f, 0f), new Vector3(2f * (x + wall), 4f, 2f * (z + wall)), glass, box);
-                Object.DestroyImmediate(top.GetComponent<Collider>());
+                AddBox(name + " Top", new Vector3(0f, height + 2f, 0f), new Vector3(2f * (x + wall), 4f, 2f * (z + wall)), glass, box);
                 GameObject glow = AddBox(name + " Heat", new Vector3(0f, height - 14f, z - 5f), new Vector3(1.8f * x, 6f, 6f), Unlit(name + " Heat", new Color(0.2f, 0.05f, 0.04f)), box);
-                Object.DestroyImmediate(glow.GetComponent<Collider>());
                 AddView(name, which, glow.GetComponent<Renderer>(), null, 0.5f * z, floor + Millimetres(0f, height, 0f));
             }
 
@@ -188,7 +162,6 @@ namespace Cookin.Rendering.Editor
             GameObject body = AddMesh(name, VesselMesh(name, radius, depth, flare), new[] { paint });
             body.transform.SetParent(stove, false);
             body.transform.position = floor;
-            body.AddComponent<MeshCollider>().sharedMesh = body.GetComponent<MeshFilter>().sharedMesh;
 
             Renderer ring = AddDisc(name + " Ring", radius * 0.93f, Unlit(name + " Ring", new Color(0.2f, 0.05f, 0.04f)), stove);
             ring.transform.position = new Vector3(floor.x, (HobTop + 0.6f) * SceneScale.UnitsPerMillimetre, floor.z);
@@ -329,26 +302,17 @@ namespace Cookin.Rendering.Editor
             return mesh;
         }
 
-        static void AddCookAndTools((Worktop worktop, Cookery cookery) kitchen)
+        static void AddCook((Worktop worktop, Cookery cookery) kitchen)
         {
             (Worktop worktop, Cookery cookery) = kitchen;
             Set(worktop,
                 ("cookery", cookery),
                 ("skin", FoodPaint("Potato Skin", 0.62f, 0.47f, 0.31f)),
                 ("flesh", FoodPaint("Potato Flesh", 0.95f, 0.90f, 0.70f)),
-                ("startPosition", Millimetres(0f, 120f, 0f)),
-                ("trayCentre", TrayCentre),
-                ("trayReach", new Vector2(110f, 180f) * SceneScale.UnitsPerMillimetre),
+                ("boardCentre", Millimetres(0f, BoardTop, 0f)),
                 ("scaleCentre", Millimetres(290f, 32f, 30f)), ("scaleReach", new Vector2(75f, 70f) * SceneScale.UnitsPerMillimetre),
                 ("boardReach", new Vector2(165f, 105f) * SceneScale.UnitsPerMillimetre));
             AddScale(worktop);
-
-            GameObject preview = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            preview.name = "Scoop Preview";
-            Object.DestroyImmediate(preview.GetComponent<Collider>());
-            var renderer = preview.GetComponent<Renderer>();
-            renderer.sharedMaterial = SeeThrough(Paint("Scoop Preview", 0.85f, 0.25f, 0.15f, 0.4f));
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
 
             var screen = new GameObject("Screen").AddComponent<PanelRenderer>();
             Set(screen, ("m_PanelSettings", Screen()), ("sourceAsset", AssetDatabase.LoadAssetAtPath<VisualTreeAsset>("Assets/Cookin/Interaction/KitchenHud.uxml")));
@@ -357,7 +321,7 @@ namespace Cookin.Rendering.Editor
             var view = Object.FindAnyObjectByType<KitchenCamera>();
 
             var viewer = new GameObject("Food Viewer").AddComponent<FoodViewer>();
-            var slice = new Material(Shader.Find("Cookin/Food Slice"));
+            var slice = new Material(Shader.Find("Cookin/Food Slice")) { enableInstancing = true };
             AssetDatabase.CreateAsset(slice, GeneratedFolder + "/Food Slice.mat");
             Set(viewer, ("worktop", worktop), ("cookery", cookery), ("eye", view.GetComponent<Camera>()), ("slice", slice), ("skin", AssetDatabase.LoadAssetAtPath<Material>(GeneratedFolder + "/Potato Skin.mat")), ("inside", AssetDatabase.LoadAssetAtPath<Material>(GeneratedFolder + "/Potato Flesh.mat")), ("flesh", new Color(0.95f, 0.90f, 0.70f)));
 
@@ -365,14 +329,12 @@ namespace Cookin.Rendering.Editor
             Set(notebook, ("worktop", worktop), ("cookery", cookery), ("markerModel", ThermometerModel(notebook.transform)));
             SetColours(notebook, "slotColours", "#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17");
 
-            var challenges = new GameObject("Challenges").AddComponent<Challenges>();
-            Set(challenges, ("worktop", worktop), ("cookery", cookery));
             var sound = view.gameObject.AddComponent<KitchenSound>();
             Set(sound, ("worktop", worktop), ("cookery", cookery), ("pot", GameObject.Find("Pot View").GetComponent<StoveView>()), ("pan", GameObject.Find("Pan View").GetComponent<StoveView>()));
             Set(new GameObject("Autosave").AddComponent<Autosave>(), ("worktop", worktop), ("hud", hud));
 
-            Set(hud, ("worktop", worktop), ("cook", cook), ("cookery", cookery), ("viewer", viewer), ("notebook", notebook), ("challenges", challenges), ("sound", sound), ("view", view));
-            Set(cook, ("worktop", worktop), ("view", view), ("hud", hud), ("scoopPreview", preview.transform), ("cookery", cookery), ("notebook", notebook), ("viewer", viewer));
+            Set(hud, ("worktop", worktop), ("cook", cook), ("cookery", cookery), ("viewer", viewer), ("notebook", notebook), ("sound", sound), ("view", view));
+            Set(cook, ("worktop", worktop), ("view", view), ("hud", hud), ("cookery", cookery), ("notebook", notebook), ("viewer", viewer));
         }
 
         /// <summary>A thin needle standing in the food, with its measuring tip at the origin.</summary>
@@ -410,7 +372,7 @@ namespace Cookin.Rendering.Editor
         }
 
         /// <summary>
-        /// Bakes every letter the interface uses into a texture. Letting Unity draw letters while the game runs
+        /// Bakes every letter the interface uses into a texture. Letting Unity draw letters while the tool runs
         /// sometimes left the text blank or scrambled.
         /// </summary>
         static void BakeFont()
@@ -482,77 +444,13 @@ namespace Cookin.Rendering.Editor
             target.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        static void AddKnife()
-        {
-            var knife = new GameObject("Chef's Knife").transform;
-            GameObject blade = AddMesh("Blade", BladeMesh(), new[] { Paint("Steel", 0.80f, 0.82f, 0.85f) });
-            blade.transform.SetParent(knife, false);
-            AddBox("Handle", new Vector3(-60f, -12f, 0f), new Vector3(120f, 25f, 18f), Paint("Handle", 0.10f, 0.10f, 0.11f), knife);
-
-            // Lying on its side behind the board.
-            blade.AddComponent<BoxCollider>();
-            knife.SetPositionAndRotation(Millimetres(-40f, 9f, 160f), Quaternion.Euler(90f, 0f, 0f));
-        }
-
-        /// <summary>A 200 mm blade with its spine at y = 0, tapering to a sharp edge below.</summary>
-        static Mesh BladeMesh()
-        {
-            const int stations = 32;
-            const float length = 200f, height = 45f, halfSpine = 1.25f;
-            var vertices = new List<Vector3>();
-
-            for (int i = 0; i < stations; i++)
-            {
-                Station(i, out Vector3 left0, out Vector3 right0, out Vector3 edge0);
-                Station(i + 1, out Vector3 left1, out Vector3 right1, out Vector3 edge1);
-                AddQuad(left0, left1, edge1, edge0, Vector3.back);
-                AddQuad(right0, right1, edge1, edge0, Vector3.forward);
-                AddQuad(left0, left1, right1, right0, Vector3.up);
-            }
-            Station(0, out Vector3 left, out Vector3 right, out Vector3 edge);
-            AddTriangle(left, right, edge, Vector3.left);
-
-            var triangles = new int[vertices.Count];
-            for (int i = 0; i < triangles.Length; i++) triangles[i] = i;
-            var mesh = new Mesh { name = "Blade" };
-            mesh.SetVertices(vertices);
-            mesh.SetTriangles(triangles, 0);
-            mesh.RecalculateNormals();
-            return mesh;
-
-            void Station(int index, out Vector3 leftSpine, out Vector3 rightSpine, out Vector3 cuttingEdge)
-            {
-                float t = Mathf.Sin(0.5f * Mathf.PI * index / stations);
-                float spine = -8f * t * t * t;
-                float depth = height * Mathf.Pow(1f - Mathf.Pow(t, 2.6f), 0.8f);
-                float half = halfSpine * (1f - 0.7f * t);
-                leftSpine = Millimetres(length * t, spine, -half);
-                rightSpine = Millimetres(length * t, spine, half);
-                cuttingEdge = Millimetres(length * t, spine - depth, 0f);
-            }
-
-            void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward)
-            {
-                AddTriangle(a, b, c, outward);
-                AddTriangle(a, c, d, outward);
-            }
-
-            void AddTriangle(Vector3 a, Vector3 b, Vector3 c, Vector3 outward)
-            {
-                bool facesOut = Vector3.Dot(Vector3.Cross(b - a, c - a), outward) >= 0f;
-                vertices.Add(a);
-                vertices.Add(facesOut ? b : c);
-                vertices.Add(facesOut ? c : b);
-            }
-        }
-
         static void AddScale(Worktop worktop)
         {
             var scale = new GameObject("Digital Scale").transform;
             scale.position = Millimetres(290f, 0f, 0f);
             Material body = Paint("Scale Body", 0.88f, 0.89f, 0.90f);
             AddBox("Body", new Vector3(0f, 12f, 0f), new Vector3(170f, 24f, 220f), body, scale);
-            GameObject plate = AddBox("Plate", new Vector3(0f, 29f, 30f), new Vector3(150f, 6f, 140f), Paint("Scale Plate", 0.62f, 0.65f, 0.68f), scale);
+            AddBox("Plate", new Vector3(0f, 29f, 30f), new Vector3(150f, 6f, 140f), Paint("Scale Plate", 0.62f, 0.65f, 0.68f), scale);
             AddBox("Display", new Vector3(0f, 24.5f, -78f), new Vector3(100f, 1f, 34f), Paint("Scale Display", 0.07f, 0.10f, 0.09f), scale);
 
             GameObject screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
@@ -565,7 +463,7 @@ namespace Cookin.Rendering.Editor
             var glow = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
             AssetDatabase.CreateAsset(glow, $"{GeneratedFolder}/Scale Readout.mat");
             screen.GetComponent<Renderer>().sharedMaterial = glow;
-            Set(scale.gameObject.AddComponent<KitchenScale>(), ("worktop", worktop), ("plate", plate.GetComponent<Renderer>()),
+            Set(scale.gameObject.AddComponent<KitchenScale>(), ("worktop", worktop),
                 ("display", screen.GetComponent<Renderer>()), ("lit", new Color(0.55f, 1f, 0.70f)), ("dark", new Color(0.07f, 0.10f, 0.09f)));
         }
 
@@ -577,6 +475,7 @@ namespace Cookin.Rendering.Editor
             box.transform.localPosition = centre * SceneScale.UnitsPerMillimetre;
             box.transform.localScale = size * SceneScale.UnitsPerMillimetre;
             box.GetComponent<Renderer>().sharedMaterial = material;
+            Object.DestroyImmediate(box.GetComponent<Collider>());
             return box;
         }
 
@@ -601,6 +500,7 @@ namespace Cookin.Rendering.Editor
         {
             var material = new Material(Shader.Find("Cookin/Food"));
             material.SetColor("_BaseColor", new Color(red, green, blue));
+            material.enableInstancing = true;
             AssetDatabase.CreateAsset(material, $"{GeneratedFolder}/{name}.mat");
             return material;
         }

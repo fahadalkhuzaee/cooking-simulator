@@ -23,14 +23,16 @@ namespace Cookin.Interaction
         Volume
     }
 
-    /// <summary>A thermometer pushed into the food. It stays at its spot in the food, also after cuts.</summary>
+    /// <summary>A thermometer pushed into the food. It stays at its spot until the food is cut.</summary>
     public sealed class Probe
     {
         public string Name;
         public int Slot;
         public KitchenPiece Piece;
+        /// <summary>Which of the equal pieces.</summary>
+        public int Copy;
         public Double3 Point;
-        /// <summary>The piece it was in, to find it again after a cut.</summary>
+        /// <summary>The piece it was in, to find it again after a change.</summary>
         public int PieceId;
         /// <summary>Every piece it has been in, to find it again after an undo.</summary>
         public readonly HashSet<int> Homes = new HashSet<int>();
@@ -39,14 +41,14 @@ namespace Cookin.Interaction
         public readonly Track Track = new Track(1);
     }
 
-    /// <summary>One piece's story in numbers, recorded while it cooks.</summary>
-    public sealed class PieceTrack
+    /// <summary>One portion's story in numbers, recorded while it cooks.</summary>
+    public sealed class BatchTrack
     {
-        public int PieceId;
+        public int Number;
+        public string Name;
         /// <summary>Its colour on the graph, or -1 while it has none.</summary>
         public int Slot = -1;
         public readonly Track Track = new Track(Enum.GetValues(typeof(Quantity)).Length);
-        public double RawMass;
     }
 
     /// <summary>Numbers against time. When it gets long, every second one is dropped, so it never grows without limit.</summary>
@@ -83,7 +85,7 @@ namespace Cookin.Interaction
         }
     }
 
-    /// <summary>Holds the thermometers and writes down how every piece changes while it cooks.</summary>
+    /// <summary>Holds the thermometers and writes down how all food changes while it cooks.</summary>
     public sealed class Notebook : MonoBehaviour
     {
         public const int MostProbes = 4;
@@ -94,24 +96,24 @@ namespace Cookin.Interaction
         [SerializeField] Color[] slotColours;
 
         readonly List<Probe> probes = new List<Probe>();
-        readonly List<PieceTrack> pieces = new List<PieceTrack>();
+        readonly List<BatchTrack> batches = new List<BatchTrack>();
         readonly List<Probe> loose = new List<Probe>();
         double lastClock;
 
         public IReadOnlyList<Probe> Probes => probes;
-        public IReadOnlyList<PieceTrack> Pieces => pieces;
+        public IReadOnlyList<BatchTrack> Batches => batches;
         /// <summary>Pause and ring once a thermometer passes this temperature, in C. Null for never.</summary>
         public double? RingAt { get; set; }
         public Color ColourOf(int slot) => slotColours[slot % slotColours.Length];
         public int Colours => slotColours.Length;
 
-        /// <summary>Gives each of these its own colour. A piece keeps its colour for as long as it stays on the graph.</summary>
-        public void GiveColours(IReadOnlyList<PieceTrack> shown)
+        /// <summary>Gives each of these its own colour. A portion keeps its colour for as long as it stays on the graph.</summary>
+        public void GiveColours(IReadOnlyList<BatchTrack> shown)
         {
             var taken = new HashSet<int>();
-            foreach (PieceTrack track in shown)
+            foreach (BatchTrack track in shown)
                 if (track.Slot >= 0 && !taken.Add(track.Slot)) track.Slot = -1;
-            foreach (PieceTrack track in shown.Where(t => t.Slot < 0))
+            foreach (BatchTrack track in shown.Where(t => t.Slot < 0))
                 track.Slot = Enumerable.Range(0, slotColours.Length).First(taken.Add);
         }
 
@@ -132,7 +134,7 @@ namespace Cookin.Interaction
         }
 
         /// <summary>Pushes a thermometer in, or moves the oldest one when all are in use.</summary>
-        public Probe PushIn(KitchenPiece piece, Double3 point)
+        public Probe PushIn(KitchenPiece piece, int copy, Double3 point)
         {
             Probe probe;
             if (probes.Count < MostProbes)
@@ -151,7 +153,7 @@ namespace Cookin.Interaction
             look.SetColor("_BaseColor", ColourOf(probe.Slot));
             foreach (Renderer part in probe.Marker.GetComponentsInChildren<Renderer>()) part.SetPropertyBlock(look);
             probes.Add(probe);
-            Put(probe, piece, point);
+            Put(probe, piece, copy, point);
             return probe;
         }
 
@@ -166,9 +168,10 @@ namespace Cookin.Interaction
             foreach (Probe probe in probes.ToArray()) Remove(probe);
         }
 
-        void Put(Probe probe, KitchenPiece piece, Double3 point)
+        void Put(Probe probe, KitchenPiece piece, int copy, Double3 point)
         {
             probe.Piece = piece;
+            probe.Copy = Mathf.Min(copy, piece.Count - 1);
             probe.PieceId = piece.Food.Id;
             probe.Homes.Add(piece.Food.Id);
             probe.Point = point;
@@ -183,14 +186,14 @@ namespace Cookin.Interaction
                 if (probe.Piece == piece && !loose.Contains(probe)) loose.Add(probe);
         }
 
-        /// <summary>Food keeps its own coordinates when it is cut, so the thermometer is still at the same spot of the same food.</summary>
-        void FindAgain(KitchenPiece _)
+        /// <summary>After an undo or when a portion was divided, the thermometer is still at the same spot of the same food.</summary>
+        void FindAgain(Batch _)
         {
             foreach (Probe probe in loose)
             {
                 KitchenPiece home = worktop.Pieces.Where(p => p.Food.Contains(probe.Point) && (p.Food.ParentId == probe.PieceId || probe.Homes.Contains(p.Food.Id)))
                     .OrderBy(p => p.Food.Id == probe.PieceId ? 0 : 1).FirstOrDefault();
-                if (home) Put(probe, home, probe.Point);
+                if (home != null) Put(probe, home, probe.Copy, probe.Point);
                 else Remove(probe);
             }
             loose.Clear();
@@ -202,14 +205,15 @@ namespace Cookin.Interaction
             lastClock = cookery.Clock;
             foreach (Probe probe in probes)
             {
-                if (!probe.Piece) continue;
-                probe.Marker.position = probe.Piece.ToWorld(probe.Point);
+                if (probe.Piece.Gone) continue;
+                probe.Marker.gameObject.SetActive(probe.Piece.IsShown);
+                if (probe.Piece.IsShown) probe.Marker.position = probe.Piece.ToWorld(probe.Point, probe.Copy);
             }
         }
 
         void StartOver()
         {
-            pieces.Clear();
+            batches.Clear();
             foreach (Probe probe in probes)
                 foreach (List<float> list in probe.Track.Values.Append(probe.Track.Seconds)) list.Clear();
         }
@@ -217,25 +221,25 @@ namespace Cookin.Interaction
         void Read()
         {
             foreach (Probe probe in probes)
-                if (probe.Piece) probe.Temperature = Measure(probe);
+                if (!probe.Piece.Gone) probe.Temperature = Measure(probe);
         }
 
         void Write()
         {
             double clock = cookery.Clock;
-            foreach (KitchenPiece piece in worktop.Pieces)
+            foreach (Batch batch in worktop.Batches)
             {
-                if (piece.Cooking == null || worktop.IsInTray(piece)) continue;
-                PieceTrack track = pieces.Find(p => p.PieceId == piece.Food.Id);
-                if (track == null) pieces.Add(track = new PieceTrack { PieceId = piece.Food.Id, RawMass = piece.Food.RawMass });
+                if (batch.Place == Place.Drawer || batch.Pieces.All(piece => piece.Cooking == null)) continue;
+                BatchTrack track = batches.Find(b => b.Number == batch.Number);
+                if (track == null) batches.Add(track = new BatchTrack { Number = batch.Number, Name = batch.Name });
                 if (!track.Track.Wants(clock)) continue;
-                PieceReading now = piece.Reading;
+                PieceReading now = batch.Reading;
                 track.Track.Add(clock, now.Coldest, now.Mean, now.Mass * 1000.0, now.SteamLost / now.RawMass * 100.0, now.Firmness * 100.0, 100.0 * Doneness.Darkness(now.Browning),
-                    100.0 * now.Oil / now.Mass, 100.0 * now.Volume / piece.Food.Volume);
+                    100.0 * now.Oil / now.Mass, 100.0 * now.Volume / batch.Pieces.Sum(piece => piece.Count * piece.Food.Volume));
             }
             foreach (Probe probe in probes)
             {
-                if (!probe.Piece) continue;
+                if (probe.Piece.Gone) continue;
                 double before = probe.Temperature;
                 probe.Temperature = Measure(probe);
                 if (probe.Track.Wants(clock)) probe.Track.Add(clock, probe.Temperature);
@@ -251,10 +255,10 @@ namespace Cookin.Interaction
             text.AppendLine("source,seconds,temperature_C,coldest_C,mean_C,mass_g,water_lost_percent_of_raw_mass,firmness_percent_of_raw,lightness_lost_percent,oil_percent_of_mass,volume_percent_of_raw");
             foreach (Probe probe in probes)
                 for (int i = 0; i < probe.Track.Seconds.Count; i++)
-                    text.AppendLine($"thermometer {probe.Name} in piece {probe.PieceId},{Number(probe.Track.Seconds[i])},{Number(probe.Track.Values[0][i])},,,,,,,,");
-            foreach (PieceTrack piece in pieces)
-                for (int i = 0; i < piece.Track.Seconds.Count; i++)
-                    text.AppendLine($"piece {piece.PieceId},{Number(piece.Track.Seconds[i])},,{string.Join(",", piece.Track.Values.Select(v => Number(v[i])))}");
+                    text.AppendLine($"thermometer {probe.Name} in {probe.Piece.Batch.Name},{Number(probe.Track.Seconds[i])},{Number(probe.Track.Values[0][i])},,,,,,,,");
+            foreach (BatchTrack batch in batches)
+                for (int i = 0; i < batch.Track.Seconds.Count; i++)
+                    text.AppendLine($"{batch.Name},{Number(batch.Track.Seconds[i])},,{string.Join(",", batch.Track.Values.Select(v => Number(v[i])))}");
             File.WriteAllText(path, text.ToString());
         }
 

@@ -17,7 +17,7 @@ namespace Cookin.Interaction
         [SerializeField] Cookery cookery;
         [SerializeField] StoveView pot, pan;
 
-        // Written by the game, read by the audio thread. Single floats are always read whole.
+        // Written by the main thread, read by the audio thread. Single floats are always read whole.
         volatile float sizzle, boil, fan, volume;
         volatile int knocks, cuts, bells;
         volatile float knockStrength;
@@ -47,17 +47,25 @@ namespace Cookin.Interaction
         void OnEnable()
         {
             worktop.Worked += OnWorked;
+            worktop.PutDown += OnPutDown;
             cookery.Rang += OnRang;
         }
 
         void OnDisable()
         {
             worktop.Worked -= OnWorked;
+            worktop.PutDown -= OnPutDown;
             cookery.Rang -= OnRang;
         }
 
-        void OnWorked(bool carving) => cuts++;
+        void OnWorked() => cuts++;
         void OnRang(string why) => bells++;
+
+        void OnPutDown(double kilograms)
+        {
+            knockStrength = Mathf.Clamp01(0.5f * Mathf.Pow((float)kilograms / 0.1f, 0.3f));
+            knocks++;
+        }
 
         void Update()
         {
@@ -67,15 +75,6 @@ namespace Cookin.Interaction
             Kitchen kitchen = cookery.Kitchen;
             boil = cookery.Speed > 0 ? Mathf.Max(cookery.Churn, 0.6f * Cookery.ChurnOf(kitchen.Steamer.Water)) : 0f;
             fan = cookery.Speed == 0 ? 0f : kitchen.AirFryer.IsOn ? 1f : kitchen.Microwave.IsOn ? 0.5f : kitchen.Oven.IsOn && kitchen.Oven.FanOn ? 0.4f : 0f;
-            foreach (KitchenPiece piece in worktop.Pieces)
-            {
-                if (piece.Knock > 0.15f)
-                {
-                    knockStrength = Mathf.Clamp01(piece.Knock * Mathf.Pow((float)piece.Food.Mass / 0.1f, 0.3f));
-                    knocks++;
-                }
-                piece.Knock = 0f;
-            }
         }
 
         float Noise()

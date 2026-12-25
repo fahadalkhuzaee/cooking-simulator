@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Cookin.Interaction
 {
-    /// <summary>Quietly keeps a copy of the kitchen, so closing the game loses nothing.</summary>
+    /// <summary>Quietly keeps a copy of the kitchen, so closing the tool loses nothing.</summary>
     public sealed class Autosave : MonoBehaviour
     {
         const float Every = 120f;
@@ -20,7 +20,7 @@ namespace Cookin.Interaction
             if (!greeted && hud.Root != null)
             {
                 greeted = true;
-                hud.OpenMenu();
+                hud.Escape();
             }
             // Nothing done yet is not worth keeping, and must not replace what was there before.
             if (Time.unscaledTime < next || worktop.Busy || !worktop.HasWork) return;

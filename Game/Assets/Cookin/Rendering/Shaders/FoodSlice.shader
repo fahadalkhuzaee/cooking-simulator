@@ -19,11 +19,12 @@ Shader "Cookin/Food Slice"
         TEXTURE2D(_Shape); SAMPLER(sampler_Shape);
         #include "FoodLook.hlsl"
 
-        struct Input { float4 position : POSITION; float2 uv : TEXCOORD0; };
+        struct Input { float4 position : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
         struct Between { float4 clip : SV_POSITION; float2 uv : TEXCOORD0; float3 normal : TEXCOORD1; };
 
         Between Vertex(Input v)
         {
+            UNITY_SETUP_INSTANCE_ID(v);
             Between o;
             o.clip = TransformObjectToHClip(v.position.xyz);
             o.uv = v.uv;
@@ -40,6 +41,8 @@ Shader "Cookin/Food Slice"
             Cull Off
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             float4 Fragment(Between i) : SV_Target
@@ -60,6 +63,8 @@ Shader "Cookin/Food Slice"
             ColorMask R
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
             float Fragment(Between i) : SV_Target { KeepFood(i.uv); return i.clip.z; }
             ENDHLSL
@@ -71,6 +76,8 @@ Shader "Cookin/Food Slice"
             Cull Off
             HLSLPROGRAM
             #pragma vertex Vertex
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling
             #pragma fragment Fragment
             float4 Fragment(Between i) : SV_Target { KeepFood(i.uv); return float4(normalize(i.normal), 0.0); }
             ENDHLSL

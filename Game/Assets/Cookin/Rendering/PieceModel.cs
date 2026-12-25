@@ -17,6 +17,14 @@ namespace Cookin.Rendering
             Surface = PieceSurface.Build(food);
             Hull = new PieceHull(food, Surface);
         }
+
+        /// <summary>For food with exactly the shape of other food.</summary>
+        public PieceGeometry(FoodPiece food, PieceGeometry same)
+        {
+            Food = food;
+            Surface = same.Surface;
+            Hull = same.Hull;
+        }
     }
 
     /// <summary>The Unity meshes for one piece. They belong to the piece for life, so undo can show it again at once.</summary>
@@ -38,8 +46,6 @@ namespace Cookin.Rendering
         public double Thickness => Hull.Thickness - Shape.Shorter;
         /// <summary>Submesh 0 is skin, submesh 1 is flesh.</summary>
         public Mesh Display { get; }
-        /// <summary>Simplified convex shape for collisions.</summary>
-        public Mesh Collision { get; }
 
         public PieceModel(PieceGeometry geometry)
         {
@@ -61,49 +67,30 @@ namespace Cookin.Rendering
             Vector4 raw = FoodPalette.Pack(new CellReading(whole.Mean, whole.Mass / whole.RawMass, whole.Starch, whole.Firmness, whole.Browning));
             for (int i = 0; i < look.Length; i++) look[i] = raw;
             Paint(look);
-
-            // Unity wraps these corners itself; the triangles only need to mention every corner.
-            Vector3[] corners = ToScene(Hull.Corners);
-            var triangles = new int[(corners.Length - 2) * 3];
-            for (int i = 0; i < corners.Length - 2; i++)
-            {
-                triangles[3 * i + 1] = i + 1;
-                triangles[3 * i + 2] = i + 2;
-            }
-            Collision = new Mesh { name = $"Hull {Food.Id}", vertices = corners, triangles = triangles };
         }
 
-        // Changes smaller than these cannot be seen or felt.
-        const double SmallestLook = 0.002, SmallestTouch = 0.01;
-        double drawnKept = 1.0, touchedKept = 1.0;
+        /// <summary>Changes smaller than this cannot be seen.</summary>
+        const double SmallestLook = 0.002;
+        double drawnKept = 1.0;
 
-        /// <summary>Takes on how much the piece has shrunk. Returns true when the collision shape changed too.</summary>
-        public bool Reshape(Squeeze shape)
+        /// <summary>Takes on how much the piece has shrunk.</summary>
+        public void Reshape(Squeeze shape)
         {
             Shape = shape;
             double kept = shape.Kept;
-            if (System.Math.Abs(kept - drawnKept) >= SmallestLook)
+            if (System.Math.Abs(kept - drawnKept) < SmallestLook) return;
+            drawnKept = kept;
+            Double3[] raw = Surface.Positions;
+            var positions = new Vector3[raw.Length];
+            var normals = new Vector3[raw.Length];
+            for (int i = 0; i < raw.Length; i++)
             {
-                drawnKept = kept;
-                Double3[] raw = Surface.Positions;
-                var positions = new Vector3[raw.Length];
-                var normals = new Vector3[raw.Length];
-                for (int i = 0; i < raw.Length; i++)
-                {
-                    positions[i] = SceneScale.ToScene(shape.Apply(raw[i]));
-                    normals[i] = SceneScale.Direction(shape.UndoDirection(Surface.Normals[i]).Normalized);
-                }
-                Display.SetVertices(positions);
-                Display.SetNormals(normals);
-                Display.RecalculateBounds();
+                positions[i] = SceneScale.ToScene(shape.Apply(raw[i]));
+                normals[i] = SceneScale.Direction(shape.UndoDirection(Surface.Normals[i]).Normalized);
             }
-            if (System.Math.Abs(kept - touchedKept) < SmallestTouch) return false;
-            touchedKept = kept;
-            var corners = new Vector3[Hull.Corners.Length];
-            for (int i = 0; i < corners.Length; i++) corners[i] = SceneScale.ToScene(shape.Apply(Hull.Corners[i]));
-            Collision.vertices = corners;
-            Collision.RecalculateBounds();
-            return true;
+            Display.SetVertices(positions);
+            Display.SetNormals(normals);
+            Display.RecalculateBounds();
         }
 
         /// <summary>Gives every vertex the state of the food there. The shader turns it into colour.</summary>
@@ -119,10 +106,6 @@ namespace Cookin.Rendering
             return scene;
         }
 
-        public void Destroy()
-        {
-            Object.Destroy(Display);
-            Object.Destroy(Collision);
-        }
+        public void Destroy() => Object.Destroy(Display);
     }
 }

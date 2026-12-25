@@ -167,6 +167,22 @@ namespace Cookin.Simulation
             return Create(id, new PotatoSurface(shape), new Box(reach * -1.0, reach), RawPotato.StartingTemperature.Value, kind);
         }
 
+        /// <summary>The same food under another number.</summary>
+        public FoodPiece Renamed(int id) => new FoodPiece(id, ParentId, Kind, Condition, Faces, OffsetX, OffsetY, OffsetZ, SizeX, SizeY, SizeZ, Cells);
+
+        /// <summary>True for the same cut of food under another number.</summary>
+        public bool HasShapeOf(FoodPiece other) => ReferenceEquals(Cells, other.Cells);
+
+        /// <summary>True for raw pieces of the same kind, size and shape. Pieces with skin or a rounded side all count as different.</summary>
+        internal bool IsLike(FoodPiece other)
+        {
+            if (Kind != other.Kind || SampleCount != other.SampleCount || SizeX != other.SizeX || SizeY != other.SizeY || SizeZ != other.SizeZ) return false;
+            if (!IsRaw || !other.IsRaw || MeanTemperature != other.MeanTemperature || WaterMass != other.WaterMass) return false;
+            for (int i = 0; i < Cells.Length; i++)
+                if (Cells[i] != other.Cells[i]) return false;
+            return true;
+        }
+
         public FoodPiece Duplicate(int id)
         {
             return new FoodPiece(id, Id, Kind, Condition, Faces, OffsetX, OffsetY, OffsetZ, SizeX, SizeY, SizeZ, Cells);

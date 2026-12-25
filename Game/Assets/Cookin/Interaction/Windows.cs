@@ -8,20 +8,22 @@ using UnityEngine.UIElements;
 
 namespace Cookin.Interaction
 {
-    /// <summary>The menu and its pages: new food, recipe, challenges and help.</summary>
+    /// <summary>The menu and its pages: experiments, recipe and help.</summary>
     public sealed class Windows
     {
         const string Help =
+            "FOOD\n" +
+            "Click food to open its menu: cut, peel, move, turn, divide and more. What cannot be done is grey, and pointing at it tells you why. Ctrl + click chooses more food, Ctrl + A all food in the same place.\n\n" +
+            "THE DRAWER\n" +
+            "D opens it. Choose the potato, the cut and the weight. Each piece has the size of the cut, so more weight means more pieces, and the last ones are shorter to make the weight exact. Peelings, offcuts and anything you put away stay here at 20 °C.\n\n" +
+            "CUTS\n" +
+            "Every cut has a fixed size, most of them from a cookery school textbook. Straight blocks cannot use the round sides of a potato, so a good part is left as offcuts, just as in a real kitchen.\n\n" +
             "LOOKING\n" +
-            "Right mouse button turns the view, middle button slides it, the wheel zooms. V jumps between board, stove and oven, F looks at the picked piece.\n\n" +
-            "CUTTING\n" +
-            "1 hand, 2 knife, 3 scoop, 4 peeler, 5 thermometer. The knife cuts along your line of sight; hold Shift to cut straight down. Everything you take off lands in the tray, so nothing is ever lost.\n\n" +
-            "PICKING\n" +
-            "Click a piece with the hand. Ctrl + click adds more. A double click, or Ctrl + A, picks every piece in the same place. W A S D Q E turn food, R turns it over, Shift + R gives a quarter turn, Space holds it in the air or lets it go, Delete sends it to the tray, C copies it.\n\n" +
+            "Right mouse button turns the view, middle button slides it, the wheel zooms. V jumps between board, stove, oven and microwave, F looks at the chosen food.\n\n" +
             "COOKING\n" +
-            "Switch on the pot or the pan and choose a temperature. Water stops at 100 °C however high you set it. Put food in with the buttons or drop it in by hand. Cold food cools the pot, just as in a real kitchen.\n\n" +
+            "Switch something on, choose a temperature, then move food there from its menu. Water stops at 100 °C however high you set it. Cold food cools the pot, just as in a real kitchen. R turns food over, Shift + R gives a quarter turn.\n\n" +
             "OVEN, AIR FRYER, STEAMER\n" +
-            "They stand to the right of the stove. Let them heat up first. Hot air comes from the top of the air fryer, so a full basket browns on top and stays pale below unless you turn the food. In the steamer, steam turns to water on cold food, which heats it fast and keeps it from drying." +
+            "They stand to the right of the stove. Let them heat up first. Hot air comes from the top of the air fryer, so a full basket browns on top and stays pale below unless you turn the food. In the steamer, steam turns to water on cold food, which heats it fast and keeps it from drying.\n\n" +
             "TIME\n" +
             "P pauses. [ and ] slow down and speed up. The timer pauses the clock and rings.\n\n" +
             "SEEING\n" +
@@ -29,7 +31,7 @@ namespace Cookin.Interaction
             "KEEPING\n" +
             "Backspace undoes the last change to the food, but the clock runs on. F5 saves, F9 loads.\n\n" +
             "WHAT IS REAL\n" +
-            "Heat, water, softness and browning are calculated in every cubic millimetre. Numbers marked literature come from published measurements; numbers marked estimated are our best judgement and may be off. The simulator describes texture, colour and temperature. It never judges whether food is safe.";
+            "Heat, water, softness and browning are calculated in every cubic millimetre. In a large portion, up to eight pieces are calculated and each stands for its neighbours. Numbers marked literature come from published measurements; numbers marked estimated are our best judgement and may be off. The simulator describes texture, colour and temperature. It never judges whether food is safe.";
 
         readonly VisualElement root, shade;
         readonly Dictionary<string, VisualElement> pages = new Dictionary<string, VisualElement>();
@@ -37,31 +39,24 @@ namespace Cookin.Interaction
         readonly Worktop worktop;
         readonly Cookery cookery;
         readonly Notebook notebook;
-        readonly Challenges challenges;
-        readonly List<Button> kinds = new List<Button>();
-        readonly List<Label> progress = new List<Label>();
-        readonly Slider size;
         readonly Button lastTime;
-        PotatoKind kind = PotatoKind.AllRound;
 
         public bool IsOpen => !shade.ClassListContains("hidden");
 
-        public Windows(VisualElement root, Worktop worktop, Cookery cookery, Notebook notebook, Challenges challenges, KitchenSound sound)
+        public Windows(VisualElement root, Worktop worktop, Cookery cookery, Notebook notebook, KitchenSound sound)
         {
             this.root = root;
             this.worktop = worktop;
             this.cookery = cookery;
             this.notebook = notebook;
-            this.challenges = challenges;
             shade = root.Q("shade");
             title = root.Q<Label>("window-title");
-            foreach (string page in new[] { "menu", "food", "recipe", "challenges", "help" }) pages[page] = root.Q("page-" + page);
+            foreach (string page in new[] { "menu", "food", "recipe", "help" }) pages[page] = root.Q("page-" + page);
 
             Click("close", Close);
             Click("resume", Close);
             lastTime = Click("last-time", () => Then(() => worktop.Load(Autosave.Path)));
-            Click("open-food", () => Show("food", "New food"));
-            Click("open-challenges", () => Show("challenges", "Challenges"));
+            Click("open-food", () => Show("food", "Start over"));
             Click("open-help", () => Show("help", "Help"));
             Click("save", () => Then(() => worktop.Save(Cook.SavePath)));
             Click("load", () => Then(() => worktop.Load(Cook.SavePath)));
@@ -79,36 +74,15 @@ namespace Cookin.Interaction
             Click("save-recipe", () => SaveText("Recipe", ".txt", path => File.WriteAllText(path, cookery.StorySoFar().Recipe())));
             Click("save-table", () => SaveText("Graphs", ".csv", notebook.WriteTable));
 
-            size = root.Q<Slider>("potato-size");
-            size.focusable = false;
-            size.value = 1f;
-            foreach (PotatoKind one in PotatoKind.All)
-            {
-                var button = new Button { text = $"{one.Name}\n{one.Description}" };
-                button.AddToClassList("kind");
-                button.clicked += () => kind = one;
-                root.Q("kinds").Add(button);
-                kinds.Add(button);
-            }
-            Click("bring", () => Then(() => worktop.StartAgain(kind, size.value)));
+            Click("bring", () => Then(worktop.StartAgain));
             foreach (Experiment experiment in Experiment.All)
             {
                 VisualElement entry = Entry(experiment.Name, experiment.Question);
                 var button = new Button { text = "Set out" };
-                button.clicked += () => Then(() => worktop.StartWith(experiment.Pieces, experiment.FirstStep));
+                button.clicked += () => Then(() => worktop.StartWith(experiment.Items, experiment.FirstStep));
                 entry.Add(button);
                 root.Q<ScrollView>("experiments").Add(entry);
             }
-            foreach (Challenges.Challenge challenge in challenges.All)
-            {
-                VisualElement entry = Entry(challenge.Name, challenge.Goal);
-                var side = new Label();
-                side.AddToClassList("entry-side");
-                entry.Add(side);
-                progress.Add(side);
-                root.Q<ScrollView>("challenges").Add(entry);
-            }
-            Click("forget", challenges.Forget);
         }
 
         Button Click(string name, Action action)
@@ -162,14 +136,6 @@ namespace Cookin.Interaction
         }
 
         public void Close() => shade.AddToClassList("hidden");
-
-        public void Update()
-        {
-            if (!IsOpen) return;
-            for (int i = 0; i < kinds.Count; i++) kinds[i].EnableInClassList("chosen", PotatoKind.All[i] == kind);
-            size.label = $"About {100f * size.value:F0} mm long";
-            for (int i = 0; i < progress.Count; i++) progress[i].text = challenges.All[i].Done ? "Done" : challenges.All[i].Progress;
-        }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")]
